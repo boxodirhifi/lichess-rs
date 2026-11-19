@@ -116,6 +116,9 @@ enum OnlineState {
     Idle,
     /// The token is being validated and the challenge created.
     Challenging,
+    /// A public seek is open; waiting for Lichess to pair us with a random
+    /// opponent.
+    Seeking,
     /// The challenge exists; waiting for the opponent to accept it.
     WaitingAccept { challenge_id: String },
     /// A running Board API game. Only this state accepts local moves.
@@ -668,27 +671,88 @@ impl App {
         self.ui.open_challenge();
     }
 
+    /// Colour selected in the challenge panel.
+    fn panel_color(&self) -> lichess::ChallengeColor {
+        match self.ui.challenge_color_index() {
+            0 => lichess::ChallengeColor::White,
+            1 => lichess::ChallengeColor::Black,
+            _ => lichess::ChallengeColor::Random,
+        }
+    }
+
     /// Build a validated challenge from the panel's current selections. Split
     /// from submission so the validation is testable without a worker.
     fn panel_challenge_request(&self) -> Result<lichess::ChallengeRequest, String> {
         let opponent = self.challenge_opponent.trim();
         lichess::validate_username(opponent).map_err(|e| e.to_string())?;
         let (limit, increment) = self.ui.challenge_clock();
-        let color = match self.ui.challenge_color_index() {
-            0 => lichess::ChallengeColor::White,
-            1 => lichess::ChallengeColor::Black,
-            _ => lichess::ChallengeColor::Random,
-        };
-        lichess::ChallengeRequest::new(opponent, false, limit, increment, color)
+        lichess::ChallengeRequest::new(opponent, false, limit, increment, self.panel_color())
             .map_err(|e| e.to_string())
+    }
+
+    /// Build a validated random-seek request from the panel's clock/colour.
+    fn panel_seek_request(&self) -> Result<lichess::SeekRequest, String> {
+        let (limit, increment) = self.ui.challenge_clock();
+        lichess::SeekRequest::new(false, limit, increment, self.panel_color())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The token for an online flow; seeds `self.token` and reports a missing
+    /// token inside the still-open challenge panel.
+    fn online_token(&mut self) -> Option<lichess::Token> {
+        match self.token.clone().or_else(lichess::read_token) {
+            Some(token) => {
+                self.token = Some(token.clone());
+                Some(token)
+            }
+            None => {
+                self.challenge_error =
+                    Some("No API token - set it in ~/.config/lichess-rs/token".to_string());
+                None
+            }
+        }
+    }
+
+    /// Start random matchmaking. The opponent field is left empty; the seek
+    /// uses the selected rapid clock and colour.
+    fn start_random_seek(&mut self) {
+        let request = match self.panel_seek_request() {
+            Ok(request) => request,
+            Err(message) => {
+                self.challenge_error = Some(message);
+                return;
+            }
+        };
+        let Some(token) = self.online_token() else {
+            return;
+        };
+        self.challenge_error = None;
+        self.online_notice = None;
+        self.ui.close_challenge();
+        self.ui.clear_selection();
+        self.ui.clear_promotion();
+        self.ui.set_last_move(None);
+        self.history.clear();
+        self.clear_explosion();
+        self.online = OnlineState::Seeking;
+        let Some(proxy) = self.proxy.clone() else {
+            return;
+        };
+        let api = self.api.clone();
+        std::thread::spawn(move || online_seek_worker(proxy, api, token, request));
     }
 
     /// Validate the panel, read the token, close the panel and hand the
     /// long-running work (challenge keep-alive + game stream) to a worker.
-    /// The state machine is `Idle → Challenging`, then the worker reports
-    /// `WaitingAccept` / `Active` / `Failed`.
+    /// An empty opponent field starts random matchmaking instead.
+    /// The state machine is `Idle → Challenging`/`Seeking`, then the worker
+    /// reports `WaitingAccept` / `Active` / `Failed`.
     fn submit_challenge(&mut self) {
         if !self.online.is_startable() {
+            return;
+        }
+        if self.challenge_opponent.trim().is_empty() {
+            self.start_random_seek();
             return;
         }
         let request = match self.panel_challenge_request() {
@@ -698,13 +762,9 @@ impl App {
                 return;
             }
         };
-        // A test can seed `self.token`; production always reads the file/env.
-        let Some(token) = self.token.clone().or_else(lichess::read_token) else {
-            self.challenge_error =
-                Some("No API token - set it in ~/.config/lichess-rs/token".to_string());
+        let Some(token) = self.online_token() else {
             return;
         };
-        self.token = Some(token.clone());
         self.challenge_error = None;
         self.online_notice = None;
         self.ui.close_challenge();
@@ -791,8 +851,13 @@ impl App {
         let server_moves = split_moves(&full.state.moves);
         let server_board = game_position(&initial_fen, &server_moves);
         // A fresh online game starts without a last-move highlight or notices.
-        self.ui.set_last_move(None);
-        self.history.clear();
+        // A background start (the user switched to Local while waiting) must
+        // not wipe the Local view's tint and history, so gate the visual reset
+        // on the Play view being the one on screen.
+        if self.mode == Mode::Play {
+            self.ui.set_last_move(None);
+            self.history.clear();
+        }
         self.online_notice = None;
         self.challenge_error = None;
         let game_over = full.state.status != "started";
@@ -1085,7 +1150,7 @@ impl App {
         let opponent = self.challenge_opponent.trim();
         texts.push(renderer::TextElement {
             text: if opponent.is_empty() {
-                "Opponent username".to_string()
+                "Username (blank = random)".to_string()
             } else {
                 opponent.to_string()
             },
@@ -2434,6 +2499,9 @@ impl ApplicationHandler<NetEvent> for App {
                         OnlineState::Challenging => {
                             Some("Validating token and creating the challenge...".to_string())
                         }
+                        OnlineState::Seeking => {
+                            Some("Searching for a random opponent...".to_string())
+                        }
                         OnlineState::WaitingAccept { .. } => {
                             Some("Challenge sent - waiting for opponent to accept".to_string())
                         }
@@ -2824,9 +2892,92 @@ fn online_worker(
         });
         return;
     };
+    stream_started_game(&proxy, &api, &token, &challenge_id);
+}
+
+/// Long-running random-matchmaking worker: validate the token, snapshot the
+/// current games, hold a public seek open until Lichess pairs us, then adopt
+/// the new game and stream it like a challenge game.
+fn online_seek_worker(
+    proxy: EventLoopProxy<NetEvent>,
+    api: lichess::ApiClient,
+    token: lichess::Token,
+    request: lichess::SeekRequest,
+) {
+    let me = match api.account_me(&token) {
+        Ok(me) => me,
+        Err(e) => {
+            let _ = proxy.send_event(NetEvent::OnlineFailed {
+                message: online_error("Token check failed", &e, &token),
+            });
+            return;
+        }
+    };
+    let _ = proxy.send_event(NetEvent::OnlineAccount {
+        username: me.username,
+    });
+
+    // Remember what was already running so the game created by this seek can
+    // be told apart from an unrelated one.
+    let before = match api.ongoing_game_ids(&token) {
+        Ok(ids) => ids,
+        Err(e) => {
+            let _ = proxy.send_event(NetEvent::OnlineFailed {
+                message: online_error("Could not check your games", &e, &token),
+            });
+            return;
+        }
+    };
+
+    log::info!(
+        "Seeking a random {} game",
+        if request.rated() { "rated" } else { "casual" }
+    );
+    if let Err(e) = api.seek_random(&token, &request) {
+        let _ = proxy.send_event(NetEvent::OnlineFailed {
+            message: online_error("Could not start a random game", &e, &token),
+        });
+        return;
+    }
+
+    // The seek stream closes on acceptance or expiry. A newly accepted game
+    // can take a moment to appear in the ongoing-games list.
+    for attempt in 0..20 {
+        match api.ongoing_game_ids(&token) {
+            Ok(ids) => {
+                if let Some(game_id) = ids.iter().find(|id| !before.contains(id)) {
+                    log::info!("Seek paired us into game {game_id}");
+                    stream_started_game(&proxy, &api, &token, game_id);
+                    return;
+                }
+            }
+            Err(e) => {
+                let _ = proxy.send_event(NetEvent::OnlineFailed {
+                    message: online_error("Could not check your games", &e, &token),
+                });
+                return;
+            }
+        }
+        if attempt < 19 {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+    let _ = proxy.send_event(NetEvent::OnlineFailed {
+        message: "No opponent found - try again".to_string(),
+    });
+}
+
+/// Stream a game that has just been created (challenge or seek). The board
+/// stream 404s briefly while Lichess finishes creating it.
+fn stream_started_game(
+    proxy: &EventLoopProxy<NetEvent>,
+    api: &lichess::ApiClient,
+    token: &lichess::Token,
+    game_id: &str,
+) {
     for _ in 0..20 {
-        match api.stream_board_game(&token, &challenge_id, |event| {
-            forward_board_event(&proxy, event)
+        match api.stream_board_game(token, game_id, |event| {
+            forward_board_event(proxy, event)
         }) {
             Ok(()) => return,
             Err(e) if e.is_not_found() => {
@@ -2834,14 +2985,14 @@ fn online_worker(
             }
             Err(e) => {
                 let _ = proxy.send_event(NetEvent::OnlineFailed {
-                    message: online_error("Game stream failed", &e, &token),
+                    message: online_error("Game stream failed", &e, token),
                 });
                 return;
             }
         }
     }
     let _ = proxy.send_event(NetEvent::OnlineFailed {
-        message: "The game did not start after the challenge was accepted".to_string(),
+        message: "The game did not start - try again".to_string(),
     });
 }
 
@@ -4154,6 +4305,23 @@ mod tests {
     }
 
     #[test]
+    fn background_online_game_start_leaves_local_ui_untouched() {
+        // Regression: a seek can pair while the user is playing Local. Adopting
+        // the new game must not clear the Local view's tint or history.
+        let mut app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        app.my_username = Some("me".to_string());
+        app.mode = Mode::Local;
+        app.history.push("e4".to_string());
+        app.ui.set_last_move(Some((Square::E2, Square::E4)));
+
+        app.on_online_full(online_full());
+
+        assert!(matches!(app.online, OnlineState::Active(_)));
+        assert_eq!(app.ui.last_move(), Some((Square::E2, Square::E4)));
+        assert_eq!(app.history, vec!["e4"]);
+    }
+
+    #[test]
     fn every_rendered_string_lives_in_the_atlas() {
         // The glyph atlas covers printable ASCII (32..=126) only: any other
         // codepoint in a UI string renders as a gap. Walk the real
@@ -4513,6 +4681,39 @@ mod tests {
         // The text survives closing and reopening.
         app.open_challenge_panel();
         assert_eq!(app.challenge_opponent.len(), 30);
+    }
+
+    #[test]
+    fn an_empty_opponent_starts_a_random_seek() {
+        let mut app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        app.challenge_opponent.clear();
+        app.token = Some(lichess::Token::new("s3cret"));
+
+        // The default preset is a valid rapid seek (10+0).
+        let request = app.panel_seek_request().expect("valid default seek");
+        assert_eq!(request.clock_limit(), 600);
+        assert_eq!(request.clock_increment(), 0);
+
+        app.submit_challenge();
+        assert!(matches!(app.online, OnlineState::Seeking));
+        assert!(app.challenge_error.is_none());
+        assert!(!app.ui.challenge_open());
+    }
+
+    #[test]
+    fn a_blitz_random_seek_is_rejected_before_any_worker() {
+        let mut app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        app.challenge_opponent.clear();
+        app.token = Some(lichess::Token::new("s3cret"));
+        app.open_challenge_panel();
+        app.challenge_opponent.clear();
+        app.ui.select_challenge_clock(0); // 1+0
+
+        app.submit_challenge();
+        assert!(matches!(app.online, OnlineState::Idle));
+        let message = app.challenge_error.as_deref().unwrap_or_default();
+        assert!(message.contains("rapid"), "{message}");
+        assert!(app.ui.challenge_open(), "the panel stays open for a retry");
     }
 
     #[test]

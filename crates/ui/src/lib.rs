@@ -250,9 +250,17 @@ struct Promotion {
 /// The pieces offered on promotion, in menu order.
 pub const PROMOTION_KINDS: [Role; 4] = [Role::Queen, Role::Rook, Role::Bishop, Role::Knight];
 
+/// Preset selected when the challenge panel has never been used. Random seeks
+/// (Board API) only accept rapid/classical, so the default is 10+0 rather than
+/// the first (bullet) entry.
+pub const DEFAULT_CHALLENGE_CLOCK: usize = 4;
+
 impl UI {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            challenge_clock: DEFAULT_CHALLENGE_CLOCK,
+            ..Self::default()
+        }
     }
 
     pub fn layout(&mut self, screen_w: f32, screen_h: f32) {
@@ -1502,8 +1510,8 @@ mod tests {
     fn challenge_selections_persist_and_repaint_the_cells() {
         let mut ui = ui_at(800.0, 600.0);
         ui.open_challenge();
-        assert_eq!(ui.challenge_clock_index(), 0);
-        assert_eq!(ui.challenge_clock(), CHALLENGE_CLOCKS[0]);
+        assert_eq!(ui.challenge_clock_index(), DEFAULT_CHALLENGE_CLOCK);
+        assert_eq!(ui.challenge_clock(), CHALLENGE_CLOCKS[DEFAULT_CHALLENGE_CLOCK]);
 
         ui.select_challenge_clock(3);
         ui.select_challenge_color(2);

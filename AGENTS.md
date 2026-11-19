@@ -249,6 +249,29 @@ Dependency direction: `client` → {`renderer`, `ui`, `platform`, `lichess`};
    `1.1 × square` (capped at 64 px) down to 16 px across at most four lines,
    and ellipsizes the last line as a last resort, so even a long error stays
    on screen; short game-over banners render exactly as before.
+19. **Random matchmaking is a Board API seek, not a challenge.** Leaving the
+   opponent field empty (placeholder `Username (blank = random)`)
+   submits the panel's clock and colour to `POST /api/board/seek` instead of a
+   named challenge. `OnlineState` gains `Seeking` (banner "Searching for a
+   random opponent..."); the seek response is an empty NDJSON stream that
+   Lichess closes on pairing *or* expiry, so the worker snapshots
+   `GET /api/account/playing` before the seek, then polls it (20 × 250 ms)
+   after the stream closes and adopts the first new game id. The panel's
+   default preset is `10+0`; `validate_seek_clock` mirrors Lichess's speed
+   formula (`initial + 40 × increment >= 480`) because public seeks accept
+   only rapid/classical (blitz/bullet get 400 "Invalid time control").
+   Like challenges, the worker runs on a plain `std::thread` and reports
+   through the `EventLoopProxy`.
+20. **Background streams never touch another mode's view.** TV (`FeaturedGame`
+   and `FenUpdate`) and the online game stream keep running while the user is
+   in Local or Play, so every UI mutation is gated on the current `Mode`:
+   `note_live_move` returns unless `Mode::Live`, `on_featured_game` clears the
+   highlight/history/blast only in Live, the online tail replay appends
+   history/highlight only in Play, and `on_online_move_rejected` rolls back
+   history/highlight only when Play is on screen. Regression tests cover each
+   direction (`background_tv_leaves_local_ui_untouched`,
+   `featured_game_clear_reaches_only_the_live_view`,
+   `background_online_stream_leaves_local_ui_untouched`).
 
 ## Coding Conventions
 
@@ -267,7 +290,10 @@ cargo build && cargo test && cargo run
 
 App behavior: opens on live Lichess TV. `P` = local play, `L` = live, `C` =
 open the online challenge panel (Board API; type the opponent, pick a clock
-and colour, Enter to send, Esc to cancel), `Esc` = close promotion menu. An
+and colour, Enter to send, Esc to cancel), `Esc` = close promotion menu. In
+the challenge panel an empty opponent field means **random matchmaking** (a
+public seek, so pick at least 10+0); the worker shows "Searching for a random
+opponent..." until Lichess pairs us. An
 active online game shows Takeback / Draw / Resign buttons under the board.
 Pieces move by
 click-click or drag-and-drop (press a piece, drag to a legal target, release); a
@@ -326,8 +352,17 @@ Completed:
   advance with `PendingMove`, authoritative rebuild from the echoed move list,
   confirm-by-UCI, rollback on rejection/failed POST, and no duplicate SAN,
   highlight or blast when frames are repeated or skipped
+- [x] **Online play Stage 4 — random matchmaking**: empty opponent field starts
+  a Board API seek (rapid/classical only) with the selected clock/colour; the
+  worker snapshots ongoing games, holds the seek open, then adopts and streams
+  the paired game through the same active-game path
 
 Known limitations:
+- **Random seeks pair by diffing the ongoing-games list.** The seek stream
+  carries no game id, so the worker compares `/api/account/playing` before and
+  after; if an unrelated game starts in the same few seconds (e.g. a pending
+  challenge is accepted) it could be adopted instead. The board stream still
+  shows whichever game Lichess actually created.
 - **A lost move POST response can make the piece blink.** If Lichess accepted
   the move but the reply never reached us, `OnlineMoveRejected` rolls the board
   back until the stream echoes the move and reconciliation re-advances it; the

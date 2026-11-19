@@ -27,7 +27,7 @@
 
 use crate::token::Token;
 use crate::types::{
-    Account, BoardStreamEvent, ChallengeCreated, ChallengeStatus, GameSnapshot, TvGame,
+    Account, BoardStreamEvent, ChallengeCreated, ChallengeStatus, GameSnapshot, PlayingGames, TvGame,
     TvStreamEvent,
 };
 use std::collections::HashMap;
@@ -212,6 +212,29 @@ pub fn validate_clock(limit_secs: u32, increment_secs: u32) -> Result<(), Error>
     Ok(())
 }
 
+/// Public Board API seeks are restricted to rapid/classical games (Lichess
+/// rejects blitz and faster with 400 "Invalid time control"). Use the same
+/// Lichess speed formula: total seconds = initial + 40 × increment.
+pub fn validate_seek_clock(limit_secs: u32, increment_secs: u32) -> Result<(), Error> {
+    if limit_secs == 0 || limit_secs > CLOCK_LIMIT_MAX || !limit_secs.is_multiple_of(60) {
+        return Err(invalid(
+            "clock.limit",
+            "random games need a whole number of minutes up to 180",
+        ));
+    }
+    if increment_secs > 180 {
+        return Err(invalid("clock.increment", "must be at most 180 seconds"));
+    }
+    let total = limit_secs + 40 * increment_secs;
+    if total < 480 {
+        return Err(invalid(
+            "clock",
+            "random games need at least 8 minutes total (rapid)",
+        ));
+    }
+    Ok(())
+}
+
 /// Lichess game ids are short base62 strings.
 pub fn validate_game_id(id: &str) -> Result<(), Error> {
     if !(4..=16).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -339,6 +362,61 @@ impl ChallengeRequest {
     }
 }
 
+/// A validated public-seek request for random matchmaking. Construct with
+/// [`SeekRequest::new`]; only rapid/classical time controls are accepted by
+/// the Board API.
+#[derive(Debug, Clone)]
+pub struct SeekRequest {
+    rated: bool,
+    clock_limit: u32,
+    clock_increment: u32,
+    color: ChallengeColor,
+}
+
+impl SeekRequest {
+    pub fn new(
+        rated: bool,
+        clock_limit: u32,
+        clock_increment: u32,
+        color: ChallengeColor,
+    ) -> Result<Self, Error> {
+        validate_seek_clock(clock_limit, clock_increment)?;
+        Ok(Self {
+            rated,
+            clock_limit,
+            clock_increment,
+            color,
+        })
+    }
+
+    pub fn rated(&self) -> bool {
+        self.rated
+    }
+
+    pub fn clock_limit(&self) -> u32 {
+        self.clock_limit
+    }
+
+    pub fn clock_increment(&self) -> u32 {
+        self.clock_increment
+    }
+
+    pub fn color(&self) -> ChallengeColor {
+        self.color
+    }
+
+    /// The Board API takes `time` in whole minutes and `increment` in seconds.
+    fn form(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("rated", self.rated.to_string()),
+            ("time", (self.clock_limit / 60).to_string()),
+            ("increment", self.clock_increment.to_string()),
+            ("variant", "standard".to_string()),
+            ("color", self.color.as_str().to_string()),
+        ]
+    }
+}
+
 /// How an outgoing challenge ended while its keep-alive stream was open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChallengeOutcome {
@@ -428,6 +506,58 @@ impl ApiClient {
     /// Public profile of the token's account; cheap way to validate a token.
     pub fn account_me(&self, token: &Token) -> Result<Account, Error> {
         self.get_json(token, "/api/account")
+    }
+
+    /// IDs of the games currently in progress for this account. A random seek
+    /// snapshots this list first, so the game created by the seek can be
+    /// recognised when the seek stream closes.
+    pub fn ongoing_game_ids(&self, token: &Token) -> Result<Vec<String>, Error> {
+        let games: PlayingGames = self.get_json(token, "/api/account/playing")?;
+        Ok(games
+            .now_playing
+            .into_iter()
+            .map(|game| game.game_id)
+            .collect())
+    }
+
+    /// Create a public real-time seek and hold it open until Lichess pairs us
+    /// or the seek expires. The response carries no data: the caller finds the
+    /// new game through [`ApiClient::ongoing_game_ids`] afterwards.
+    pub fn seek_random(&self, token: &Token, request: &SeekRequest) -> Result<(), Error> {
+        let form = request.form();
+        let pairs: Vec<(&str, &str)> = form
+            .iter()
+            .map(|(key, value)| (*key, value.as_str()))
+            .collect();
+        with_retries(
+            || {
+                let response = self
+                    .post(token, "/api/board/seek")
+                    .set("Accept", "application/x-ndjson")
+                    .send_form(&pairs)
+                    .map_err(map_ureq)?;
+                for line in BufReader::new(response.into_reader()).lines() {
+                    match line {
+                        Ok(_) => {}
+                        // The server closes the connection on acceptance or
+                        // expiry; a reset here is the normal end of the seek.
+                        Err(e)
+                            if matches!(
+                                e.kind(),
+                                std::io::ErrorKind::UnexpectedEof
+                                    | std::io::ErrorKind::ConnectionReset
+                                    | std::io::ErrorKind::BrokenPipe
+                            ) =>
+                        {
+                            break;
+                        }
+                        Err(e) => return Err(Error::Io(e)),
+                    }
+                }
+                Ok(())
+            },
+            std::thread::sleep,
+        )
     }
 
     /// Create a real-time challenge and keep it alive until the opponent
@@ -698,6 +828,40 @@ mod tests {
         assert!(ChallengeRequest::new("bob", false, 300, 999, ChallengeColor::Random).is_err());
     }
 
+    #[test]
+    fn public_seeks_only_accept_rapid_and_classical() {
+        // Rapid/classical: 10+0, 10+5, 8+0 and 30+0 are fine.
+        for (limit, increment) in [(600, 0), (600, 5), (480, 0), (1800, 0)] {
+            assert!(
+                SeekRequest::new(false, limit, increment, ChallengeColor::Random).is_ok(),
+                "{limit}+{increment} should be a valid seek"
+            );
+        }
+        // Blitz and bullet fail Lichess's `initial + 40 × increment >= 480`.
+        for (limit, increment) in [(60, 0), (180, 0), (180, 2), (300, 0)] {
+            assert!(
+                SeekRequest::new(false, limit, increment, ChallengeColor::Random).is_err(),
+                "{limit}+{increment} must be rejected"
+            );
+        }
+        // Limits stay whole minutes and increments stay within 180 s.
+        assert!(SeekRequest::new(false, 610, 0, ChallengeColor::Random).is_err());
+        assert!(SeekRequest::new(false, 0, 20, ChallengeColor::Random).is_err());
+        assert!(SeekRequest::new(false, 600, 181, ChallengeColor::Random).is_err());
+    }
+
+    #[test]
+    fn seek_requests_use_the_board_api_form_fields() {
+        let seek = SeekRequest::new(false, 600, 5, ChallengeColor::Black).expect("valid seek");
+        let form = seek.form();
+        assert!(form.contains(&("rated", "false".to_string())), "{form:?}");
+        // `time` is in whole minutes, `increment` in seconds.
+        assert!(form.contains(&("time", "10".to_string())), "{form:?}");
+        assert!(form.contains(&("increment", "5".to_string())), "{form:?}");
+        assert!(form.contains(&("variant", "standard".to_string())), "{form:?}");
+        assert!(form.contains(&("color", "black".to_string())), "{form:?}");
+    }
+
     // ---- backoff ----------------------------------------------------------
 
     #[test]
@@ -894,6 +1058,53 @@ mod tests {
         let first = request.lines().next().unwrap();
         assert_eq!(first, "GET /api/account HTTP/1.1");
         assert_eq!(header(&request, "authorization"), Some("Bearer s3cret"));
+    }
+
+    #[test]
+    fn ongoing_games_are_read_from_the_playing_endpoint() {
+        let server = Server::start(vec![response(
+            "200 OK",
+            r#"{"nowPlaying":[{"gameId":"abcd1234"},{"gameId":"wxyz9876"}],"nbMyTurn":1}"#,
+        )]);
+        let client = ApiClient::for_local_test(server.base());
+        let ids = client
+            .ongoing_game_ids(&Token::new("s3cret"))
+            .expect("ongoing games");
+        assert_eq!(ids, vec!["abcd1234", "wxyz9876"]);
+
+        let request = server.next_request();
+        assert_eq!(
+            request.lines().next().unwrap(),
+            "GET /api/account/playing HTTP/1.1"
+        );
+        assert_eq!(header(&request, "authorization"), Some("Bearer s3cret"));
+    }
+
+    #[test]
+    fn a_random_seek_posts_the_clock_and_returns_on_stream_close() {
+        // A real-time seek streams nothing; Lichess closes the connection on
+        // pairing or expiry, which must be treated as success.
+        let server = Server::start(vec![response("200 OK", "")]);
+        let client = ApiClient::for_local_test(server.base());
+        let seek = SeekRequest::new(false, 600, 0, ChallengeColor::Random).expect("valid seek");
+
+        client
+            .seek_random(&Token::new("s3cret"), &seek)
+            .expect("seek stream");
+
+        let request = server.next_request();
+        assert_eq!(
+            request.lines().next().unwrap(),
+            "POST /api/board/seek HTTP/1.1"
+        );
+        assert_eq!(header(&request, "authorization"), Some("Bearer s3cret"));
+        assert_eq!(header(&request, "accept"), Some("application/x-ndjson"));
+        let body = request.split("\r\n\r\n").nth(1).unwrap();
+        assert!(body.contains("rated=false"), "{body}");
+        assert!(body.contains("time=10"), "{body}");
+        assert!(body.contains("increment=0"), "{body}");
+        assert!(body.contains("variant=standard"), "{body}");
+        assert!(body.contains("color=random"), "{body}");
     }
 
     #[test]

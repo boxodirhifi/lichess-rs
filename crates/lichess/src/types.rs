@@ -93,6 +93,20 @@ pub struct Account {
     pub online: bool,
 }
 
+/// One ongoing game from `GET /api/account/playing`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlayingGame {
+    #[serde(rename = "gameId")]
+    pub game_id: String,
+}
+
+/// Reply of `GET /api/account/playing`; only the game ids matter here.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlayingGames {
+    #[serde(default, rename = "nowPlaying")]
+    pub now_playing: Vec<PlayingGame>,
+}
+
 /// A player in a Board API game (`gameFull` stream line).
 #[derive(Debug, Clone, Deserialize)]
 pub struct BoardPlayer {
