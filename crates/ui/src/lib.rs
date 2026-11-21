@@ -255,10 +255,16 @@ pub const PROMOTION_KINDS: [Role; 4] = [Role::Queen, Role::Rook, Role::Bishop, R
 /// the first (bullet) entry.
 pub const DEFAULT_CHALLENGE_CLOCK: usize = 4;
 
+/// Colour selected when the panel has never been used: Random. Lichess refuses
+/// a forced colour when the account is due to play as the other one, and a
+/// public seek has no opponent to agree a side with.
+pub const DEFAULT_CHALLENGE_COLOR: usize = 2;
+
 impl UI {
     pub fn new() -> Self {
         Self {
             challenge_clock: DEFAULT_CHALLENGE_CLOCK,
+            challenge_color: DEFAULT_CHALLENGE_COLOR,
             ..Self::default()
         }
     }
@@ -1512,6 +1518,7 @@ mod tests {
         ui.open_challenge();
         assert_eq!(ui.challenge_clock_index(), DEFAULT_CHALLENGE_CLOCK);
         assert_eq!(ui.challenge_clock(), CHALLENGE_CLOCKS[DEFAULT_CHALLENGE_CLOCK]);
+        assert_eq!(ui.challenge_color_index(), DEFAULT_CHALLENGE_COLOR);
 
         ui.select_challenge_clock(3);
         ui.select_challenge_color(2);

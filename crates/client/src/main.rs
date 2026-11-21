@@ -691,9 +691,12 @@ impl App {
     }
 
     /// Build a validated random-seek request from the panel's clock/colour.
+    /// Random games are **rated**: only rated standard seeks with a random
+    /// colour enter Lichess's pools. A casual seek is just a lobby hook that
+    /// waits for someone to accept it manually.
     fn panel_seek_request(&self) -> Result<lichess::SeekRequest, String> {
         let (limit, increment) = self.ui.challenge_clock();
-        lichess::SeekRequest::new(false, limit, increment, self.panel_color())
+        lichess::SeekRequest::new(true, limit, increment, self.panel_color())
             .map_err(|e| e.to_string())
     }
 
@@ -1208,7 +1211,10 @@ impl App {
 
         let (status, color) = match &self.challenge_error {
             Some(message) => (message.as_str(), error),
-            None => ("Unrated - Enter to send - Esc to cancel", muted),
+            None if self.challenge_opponent.trim().is_empty() => {
+                ("Rated random - Enter to search", muted)
+            }
+            None => ("Unrated challenge - Enter to send - Esc to cancel", muted),
         };
         texts.push(renderer::TextElement {
             text: status.to_string(),
@@ -2801,20 +2807,32 @@ fn online_error(context: &str, error: &lichess::Error, token: &lichess::Token) -
             "Lichess sent an unexpected response".to_string()
         }
         lichess::Error::Io(_) => "Network error - could not reach Lichess".to_string(),
-        lichess::Error::Http(_) => match error.http_status() {
-            Some(401) => {
-                "Lichess rejected the token - check ~/.config/lichess-rs/token".to_string()
+        lichess::Error::Http(_) => "Network error - could not reach Lichess".to_string(),
+        lichess::Error::HttpStatus { .. } => {
+            let status = error.http_status();
+            let base = match status {
+                Some(401) => {
+                    "Lichess rejected the token - check ~/.config/lichess-rs/token".to_string()
+                }
+                Some(403) => {
+                    "Token needs the board:play scope - create a new one on Lichess".to_string()
+                }
+                Some(404) => format!("{context} - not found on Lichess"),
+                Some(429) => "Lichess rate limit - retry shortly".to_string(),
+                Some(400) => "Lichess rejected the request".to_string(),
+                Some(status) if status >= 500 => "Lichess is having trouble - try again".to_string(),
+                Some(status) => format!("Lichess returned HTTP {status}"),
+                None => "Network error - could not reach Lichess".to_string(),
+            };
+            // On a 400 the server body carries the precise reason; append it
+            // so a rejected seek says *why* (e.g. "Invalid time control").
+            match (status, error.server_message()) {
+                (Some(400), Some(reason)) => {
+                    format!("{base}: {}", lichess::redact(&reason, token.as_str()))
+                }
+                _ => base,
             }
-            Some(403) => {
-                "Token needs the board:play scope - create a new one on Lichess".to_string()
-            }
-            Some(404) => format!("{context} - not found on Lichess"),
-            Some(429) => "Lichess rate limit - retry shortly".to_string(),
-            Some(400) => "Lichess rejected the request".to_string(),
-            Some(status) if status >= 500 => "Lichess is having trouble - try again".to_string(),
-            Some(status) => format!("Lichess returned HTTP {status}"),
-            None => "Network error - could not reach Lichess".to_string(),
-        },
+        }
     }
 }
 
@@ -2930,8 +2948,11 @@ fn online_seek_worker(
     };
 
     log::info!(
-        "Seeking a random {} game",
-        if request.rated() { "rated" } else { "casual" }
+        "Seeking a random {} game: {}s + {}s, colour {}",
+        if request.rated() { "rated" } else { "casual" },
+        request.clock_limit(),
+        request.clock_increment(),
+        request.color().as_str()
     );
     if let Err(e) = api.seek_random(&token, &request) {
         let _ = proxy.send_event(NetEvent::OnlineFailed {
@@ -2965,6 +2986,7 @@ fn online_seek_worker(
     let _ = proxy.send_event(NetEvent::OnlineFailed {
         message: "No opponent found - try again".to_string(),
     });
+    log::info!("Seek stream closed without a new game in /api/account/playing");
 }
 
 /// Stream a game that has just been created (challenge or seek). The board
@@ -4689,10 +4711,12 @@ mod tests {
         app.challenge_opponent.clear();
         app.token = Some(lichess::Token::new("s3cret"));
 
-        // The default preset is a valid rapid seek (10+0).
+        // The default preset is a valid rapid seek (10+0) with a random colour.
         let request = app.panel_seek_request().expect("valid default seek");
         assert_eq!(request.clock_limit(), 600);
         assert_eq!(request.clock_increment(), 0);
+        assert_eq!(request.color(), lichess::ChallengeColor::Random);
+        assert!(request.rated(), "pool matchmaking needs a rated seek");
 
         app.submit_challenge();
         assert!(matches!(app.online, OnlineState::Seeking));
@@ -5058,6 +5082,15 @@ mod tests {
         assert_eq!(
             online_error("Game stream failed", &protocol, &token),
             "Lichess sent an unexpected response"
+        );
+
+        let rejected = lichess::Error::HttpStatus {
+            status: 400,
+            body: r#"{"error":{"global":["You must also play some games as black"]}}"#.into(),
+        };
+        assert_eq!(
+            online_error("Could not start a random game", &rejected, &token),
+            "Lichess rejected the request: You must also play some games as black"
         );
     }
 

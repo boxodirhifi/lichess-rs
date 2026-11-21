@@ -256,10 +256,14 @@ Dependency direction: `client` → {`renderer`, `ui`, `platform`, `lichess`};
    random opponent..."); the seek response is an empty NDJSON stream that
    Lichess closes on pairing *or* expiry, so the worker snapshots
    `GET /api/account/playing` before the seek, then polls it (20 × 250 ms)
-   after the stream closes and adopts the first new game id. The panel's
-   default preset is `10+0`; `validate_seek_clock` mirrors Lichess's speed
-   formula (`initial + 40 × increment >= 480`) because public seeks accept
-   only rapid/classical (blitz/bullet get 400 "Invalid time control").
+   after the stream closes and adopts the first new game id. **Random seeks
+   are rated, standard and random-colour** because Lichess only feeds a hook
+   into its matchmaking pools when `rated && standard && color == Random`;
+   a casual or colour-forced seek merely waits in the lobby as a manual hook
+   and usually never pairs. The panel's default is `10+0` and `Random` (the
+   `10+5` preset also matches a pool); `validate_seek_clock` mirrors Lichess's
+   speed formula (`initial + 40 × increment >= 480`) because public seeks
+   accept only rapid/classical (blitz/bullet get 400 "Invalid time control").
    Like challenges, the worker runs on a plain `std::thread` and reports
    through the `EventLoopProxy`.
 20. **Background streams never touch another mode's view.** TV (`FeaturedGame`
@@ -292,8 +296,8 @@ App behavior: opens on live Lichess TV. `P` = local play, `L` = live, `C` =
 open the online challenge panel (Board API; type the opponent, pick a clock
 and colour, Enter to send, Esc to cancel), `Esc` = close promotion menu. In
 the challenge panel an empty opponent field means **random matchmaking** (a
-public seek, so pick at least 10+0); the worker shows "Searching for a random
-opponent..." until Lichess pairs us. An
+rated public seek, so pick at least 10+0); the worker shows "Searching for a
+random opponent..." until Lichess pairs us. An
 active online game shows Takeback / Draw / Resign buttons under the board.
 Pieces move by
 click-click or drag-and-drop (press a piece, drag to a legal target, release); a

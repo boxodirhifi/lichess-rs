@@ -48,8 +48,14 @@ const MAX_BACKOFF: Duration = Duration::from_secs(5);
 /// would otherwise bloat every `Result` in the crate.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("lichess http error: {0}")]
+    /// A transport failure (DNS, TLS, timeout, connection reset).
+    #[error("lichess transport error: {0}")]
     Http(Box<ureq::Error>),
+    /// The server answered with a non-2xx status. The body is kept so callers
+    /// can show Lichess's own reason (e.g. "Invalid time control") instead of
+    /// a generic message.
+    #[error("lichess http {status}: {body}")]
+    HttpStatus { status: u16, body: String },
     #[error("lichess io error: {0}")]
     Io(#[from] std::io::Error),
     /// The caller supplied something the Board API would reject. Caught before
@@ -76,10 +82,7 @@ impl Error {
     /// accepted yet; workers use this to distinguish "still waiting" from
     /// real failures.
     pub fn is_not_found(&self) -> bool {
-        matches!(
-            self,
-            Error::Http(e) if matches!(e.as_ref(), ureq::Error::Status(404, _))
-        )
+        matches!(self, Error::HttpStatus { status: 404, .. })
     }
 
     /// Whether this is a client-side validation failure (no request was sent).
@@ -92,12 +95,62 @@ impl Error {
     /// `None`; rate limits are already summarized as [`Error::RateLimited`].
     pub fn http_status(&self) -> Option<u16> {
         match self {
-            Error::Http(e) => match e.as_ref() {
-                ureq::Error::Status(code, _) => Some(*code),
-                ureq::Error::Transport(_) => None,
-            },
+            Error::HttpStatus { status, .. } => Some(*status),
             _ => None,
         }
+    }
+
+    /// The one-line reason Lichess gave for a non-2xx response, if any. Both
+    /// documented shapes are flattened: `{"error":"..."}` and
+    /// `{"error":{"global":["..."]}}`.
+    pub fn server_message(&self) -> Option<String> {
+        let Error::HttpStatus { body, .. } = self else {
+            return None;
+        };
+        let body = body.trim();
+        if body.is_empty() {
+            return None;
+        }
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+            if let Some(text) = json_error_text(&value) {
+                return Some(text);
+            }
+        }
+        Some(truncate(body, 240))
+    }
+}
+
+/// Recursively pull the strings out of a Lichess error document, preferring
+/// the `error` member over duplicated top-level copies.
+fn json_error_text(value: &serde_json::Value) -> Option<String> {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => {
+            let text = text.trim();
+            (!text.is_empty()).then(|| text.to_string())
+        }
+        Value::Array(items) => {
+            let parts: Vec<String> = items.iter().filter_map(json_error_text).collect();
+            (!parts.is_empty()).then(|| parts.join("; "))
+        }
+        Value::Object(map) => {
+            if let Some(text) = map.get("error").and_then(json_error_text) {
+                return Some(text);
+            }
+            let parts: Vec<String> = map.values().filter_map(json_error_text).collect();
+            (!parts.is_empty()).then(|| parts.join("; "))
+        }
+        _ => None,
+    }
+}
+
+fn truncate(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        text.to_string()
+    } else {
+        let mut short: String = text.chars().take(max_chars).collect();
+        short.push_str("...");
+        short
     }
 }
 
@@ -112,7 +165,18 @@ fn map_ureq(e: ureq::Error) -> Error {
         ureq::Error::Status(429, response) => Error::RateLimited {
             retry_after: retry_after(&response),
         },
-        other => Error::Http(Box::new(other)),
+        ureq::Error::Status(status, response) => {
+            // Status bodies are small JSON error documents; keep the text so
+            // the UI can show Lichess's actual complaint.
+            let body = response.into_string().unwrap_or_default();
+            Error::HttpStatus {
+                status,
+                body: truncate(&body, 400),
+            }
+        }
+        ureq::Error::Transport(transport) => {
+            Error::Http(Box::new(ureq::Error::Transport(transport)))
+        }
     }
 }
 
@@ -852,9 +916,9 @@ mod tests {
 
     #[test]
     fn seek_requests_use_the_board_api_form_fields() {
-        let seek = SeekRequest::new(false, 600, 5, ChallengeColor::Black).expect("valid seek");
+        let seek = SeekRequest::new(true, 600, 5, ChallengeColor::Black).expect("valid seek");
         let form = seek.form();
-        assert!(form.contains(&("rated", "false".to_string())), "{form:?}");
+        assert!(form.contains(&("rated", "true".to_string())), "{form:?}");
         // `time` is in whole minutes, `increment` in seconds.
         assert!(form.contains(&("time", "10".to_string())), "{form:?}");
         assert!(form.contains(&("increment", "5".to_string())), "{form:?}");
@@ -1086,7 +1150,7 @@ mod tests {
         // pairing or expiry, which must be treated as success.
         let server = Server::start(vec![response("200 OK", "")]);
         let client = ApiClient::for_local_test(server.base());
-        let seek = SeekRequest::new(false, 600, 0, ChallengeColor::Random).expect("valid seek");
+        let seek = SeekRequest::new(true, 600, 0, ChallengeColor::Random).expect("valid seek");
 
         client
             .seek_random(&Token::new("s3cret"), &seek)
@@ -1100,7 +1164,7 @@ mod tests {
         assert_eq!(header(&request, "authorization"), Some("Bearer s3cret"));
         assert_eq!(header(&request, "accept"), Some("application/x-ndjson"));
         let body = request.split("\r\n\r\n").nth(1).unwrap();
-        assert!(body.contains("rated=false"), "{body}");
+        assert!(body.contains("rated=true"), "{body}");
         assert!(body.contains("time=10"), "{body}");
         assert!(body.contains("increment=0"), "{body}");
         assert!(body.contains("variant=standard"), "{body}");
@@ -1190,6 +1254,28 @@ mod tests {
         assert_eq!(error.http_status(), Some(401));
         assert!(!error.is_not_found());
         assert!(!error.is_invalid_input());
+    }
+
+    #[test]
+    fn rejected_requests_keep_the_server_reason() {
+        // Lichess wraps validation failures as {"error":{"global":["..."]}}.
+        let server = Server::start(vec![response(
+            "400 Bad Request",
+            r#"{"global":["Invalid time control"],"error":{"global":["Invalid time control"]}}"#,
+        )]);
+        let client = ApiClient::for_local_test(server.base());
+        let error = client.account_me(&Token::new("s3cret")).unwrap_err();
+        assert_eq!(error.http_status(), Some(400));
+        assert_eq!(error.server_message().as_deref(), Some("Invalid time control"));
+        assert!(error.to_string().contains("Invalid time control"));
+    }
+
+    #[test]
+    fn plain_string_server_errors_are_readable() {
+        let server = Server::start(vec![response("400 Bad Request", r#"{"error":"Bad seek"}"#)]);
+        let client = ApiClient::for_local_test(server.base());
+        let error = client.account_me(&Token::new("s3cret")).unwrap_err();
+        assert_eq!(error.server_message().as_deref(), Some("Bad seek"));
     }
 
     #[test]
