@@ -9,7 +9,6 @@ wgpu.workspace = true
 winit.workspace = true
 raw-window-handle.workspace = true
 log.workspace = true
-pollster.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
 ab_glyph.workspace = true

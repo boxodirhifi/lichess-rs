@@ -1975,7 +1975,6 @@ dependencies = [
  "bytemuck",
  "glam",
  "log",
- "pollster",
  "raw-window-handle",
  "resvg",
  "shakmaty",
