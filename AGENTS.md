@@ -260,7 +260,8 @@ Dependency direction: `client` → {`renderer`, `ui`, `platform`, `lichess`};
    are rated, standard and random-colour** because Lichess only feeds a hook
    into its matchmaking pools when `rated && standard && color == Random`;
    a casual or colour-forced seek merely waits in the lobby as a manual hook
-   and usually never pairs. The panel's default is `10+0` and `Random` (the
+   and usually never pairs, so a random seek always sends `Random` and ignores
+   the panel's colour picker. The panel's default is `10+0` and `Random` (the
    `10+5` preset also matches a pool); `validate_seek_clock` mirrors Lichess's
    speed formula (`initial + 40 × increment >= 480`) because public seeks
    accept only rapid/classical (blitz/bullet get 400 "Invalid time control").
@@ -296,8 +297,8 @@ App behavior: opens on live Lichess TV. `P` = local play, `L` = live, `C` =
 open the online challenge panel (Board API; type the opponent, pick a clock
 and colour, Enter to send, Esc to cancel), `Esc` = close promotion menu. In
 the challenge panel an empty opponent field means **random matchmaking** (a
-rated public seek, so pick at least 10+0); the worker shows "Searching for a
-random opponent..." until Lichess pairs us. An
+rated public seek, so pick at least 10+0; the colour is always random); the
+worker shows "Searching for a random opponent..." until Lichess pairs us. An
 active online game shows Takeback / Draw / Resign buttons under the board.
 Pieces move by
 click-click or drag-and-drop (press a piece, drag to a legal target, release); a

@@ -691,12 +691,14 @@ impl App {
     }
 
     /// Build a validated random-seek request from the panel's clock/colour.
-    /// Random games are **rated**: only rated standard seeks with a random
-    /// colour enter Lichess's pools. A casual seek is just a lobby hook that
-    /// waits for someone to accept it manually.
+    /// Random games are **rated** and always use a **random colour**: only
+    /// rated standard random-colour seeks enter Lichess's matchmaking pools.
+    /// A casual or colour-forced seek is just a lobby hook that waits for
+    /// someone to accept it manually, which is why the colour picker does not
+    /// apply here.
     fn panel_seek_request(&self) -> Result<lichess::SeekRequest, String> {
         let (limit, increment) = self.ui.challenge_clock();
-        lichess::SeekRequest::new(true, limit, increment, self.panel_color())
+        lichess::SeekRequest::new(true, limit, increment, lichess::ChallengeColor::Random)
             .map_err(|e| e.to_string())
     }
 
@@ -4718,6 +4720,11 @@ mod tests {
         assert_eq!(request.color(), lichess::ChallengeColor::Random);
         assert!(request.rated(), "pool matchmaking needs a rated seek");
 
+        // A colour picked in the panel cannot break pool matching.
+        app.ui.select_challenge_color(0);
+        let request = app.panel_seek_request().expect("valid seek");
+        assert_eq!(request.color(), lichess::ChallengeColor::Random);
+
         app.submit_challenge();
         assert!(matches!(app.online, OnlineState::Seeking));
         assert!(app.challenge_error.is_none());
@@ -4725,8 +4732,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blitz_random_seek_is_rejected_before_any_worker() {
-        let mut app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    fn a_blitz_random_seek_is_rejected_before_any_worker() {        let mut app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
         app.challenge_opponent.clear();
         app.token = Some(lichess::Token::new("s3cret"));
         app.open_challenge_panel();
