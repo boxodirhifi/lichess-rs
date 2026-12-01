@@ -33,6 +33,24 @@ Workspace crates (post-migration):
 Dependency direction: `client` → {`renderer`, `ui`, `platform`, `lichess`};
 `renderer`/`ui` → `shakmaty` (types only).
 
+### `client` module map
+
+`main.rs` remains the binary's event loop, `App` state and input handling;
+supporting code lives in sibling modules of the same crate. `App` fields stay
+private to `main.rs`; modules use `pub(super)` items only, never a public API.
+
+| Module | Contents |
+|---|---|
+| `main.rs` | `App`, `Mode`, `LiveGameInfo`, `ApplicationHandler` event loop, local/live state transitions, click/drag/promotion input, `main()`. |
+| `boards.rs` | Channel → variant and FEN parsing, castling/destination helpers, captured-material count-diff, last-move derivation, Atomic blast math, Crazyhouse pockets/drops, UCI replay. |
+| `online.rs` | Board API state (`OnlineGame`, `PendingMove`, `OnlineState`), challenge panel handlers, stream handlers, optimistic move posting, takeback/draw/resign controls. |
+| `net.rs` | `NetEvent` plus the TV, config-watch, online-game and random-seek worker threads and their helpers. |
+| `overlay.rs` | Render builders: player bars, captured trays, pockets, move history, coordinates, clock ticks and the text/piece scene assembly. |
+| `config.rs`, `permissions.rs` | Theme config paths/hot-reload and owner-only file helpers. |
+
+Unit tests live in sibling `tests_*.rs` files grouped by topic, with shared
+helpers in `tests_common.rs`.
+
 ## Chess Core: shakmaty, first-class
 
 - **All chess rules come from `shakmaty` 0.30 with `features = ["variant"]`.**
