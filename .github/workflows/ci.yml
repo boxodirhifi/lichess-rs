@@ -13,16 +13,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain with clippy
-        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Install Rust toolchain with clippy and rustfmt
+        run: rustup toolchain install stable --profile minimal --component clippy rustfmt
 
       - name: Install wgpu system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev
 
+      - name: Format check
+        run: cargo fmt --all -- --check
+
       - name: Clippy (warnings are errors)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Tests
         run: cargo test --workspace
+
+      - name: Security audit
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
