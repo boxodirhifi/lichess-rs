@@ -70,12 +70,12 @@ Dependency direction: `client` → {`renderer`, `ui`, `platform`, `lichess`};
    changes (network event, input, resize, first frame). Never unconditionally at the
    end of `window_event` — that caused a 100%-CPU unbounded loop before.
 4. **Clocks trust the server.** Display exact `wc`/`bc` values; freeze via
-   `LiveGameInfo.game_over` when the game ends. No client-side interpolation.
+   `LiveGameInfo.game_over` when the game ends. Between frames the side-to-move clock extrapolates on a bounded 1 Hz tick and freezes on game over; the server stays authoritative.
 5. **Pieces are real SVG piece sets, not glyphs.** The 12 SVGs of each bundled
    set live under `crates/renderer/assets/<set>/` (`include_str!`) and are
    rasterized with pure-Rust `resvg` (no fonts needed: `default-features = false`),
    packed into one `Rgba8UnormSrgb` texture atlas (4×3 cells of 256 px), and
-   drawn through `PiecePipeline` as straight-alpha blended textured quads — no
+   drawn through `PiecePipeline` as premultiplied-alpha blended textured quads — no
    tint, no stamped outline; the SVG carries the colors. Board pieces and
    promotion-menu pieces share this path (`PieceElement.role/color` index the
    atlas). The `ab_glyph` pipeline stays for text only (coordinates, names,
@@ -101,7 +101,7 @@ Dependency direction: `client` → {`renderer`, `ui`, `platform`, `lichess`};
    events, channel rotation) clears the tint rather than guessing; `FeaturedGame`,
    mode switches and new games clear it. Crazyhouse drops have no origin square, so
    they are never highlighted.
-10. **Captured material is a stateless count-diff; history is one SAN list.** For
+10. **Captured material is a stateless count-diff; history is one SAN list (all plies stored; the panel shows the last ~30).** For
    each `(Role, Color)` the tray shows `max(0, start_count − board_count)`, with
    `start_count` read from the variant's own default position (`Chess`, `Horde`, …),
    so a reconnect can never leave stale pieces. Standard values (P1 N3 B3 R5 Q9) give
@@ -466,3 +466,11 @@ Next:
 4. **Never reintroduce `crates/chess`** or hand-rolled chess rules.
 5. **Update this file** when a stage completes or the roadmap changes.
 ```
+
+## Environment & assets notes
+- Named-challenge opponent: `LICHESS_OPPONENT` env var, else the first line of
+  `~/.config/lichess-rs/opponent`; the challenge panel (`C`) overrides it.
+- Text font: system paths preferred; embedded `assets/fonts/DejaVuSans.ttf`
+  (Bitstream Vera license, see `assets/fonts/LICENSE`) is the guaranteed fallback.
+- Clocks: server-authoritative with bounded 1 Hz extrapolation between frames
+  (decision 4); piece atlas is premultiplied (decision 5).
