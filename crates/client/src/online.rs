@@ -87,6 +87,7 @@ impl OnlineState {
 }
 
 impl App {
+    /// Open the Stage 2 challenge panel instead of starting the flow
     /// immediately. The token file is created (0600) here so the user has a
     /// place to paste it; a missing token is shown inside the panel, not as a
     /// failed game, because the panel is still open for correction.
