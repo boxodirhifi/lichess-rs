@@ -83,18 +83,42 @@ impl PieceSet {
         macro_rules! set {
             ($dir:literal) => {
                 match (color, role) {
-                    (Color::White, Role::King) => include_str!(concat!("../assets/", $dir, "/wK.svg")),
-                    (Color::White, Role::Queen) => include_str!(concat!("../assets/", $dir, "/wQ.svg")),
-                    (Color::White, Role::Rook) => include_str!(concat!("../assets/", $dir, "/wR.svg")),
-                    (Color::White, Role::Bishop) => include_str!(concat!("../assets/", $dir, "/wB.svg")),
-                    (Color::White, Role::Knight) => include_str!(concat!("../assets/", $dir, "/wN.svg")),
-                    (Color::White, Role::Pawn) => include_str!(concat!("../assets/", $dir, "/wP.svg")),
-                    (Color::Black, Role::King) => include_str!(concat!("../assets/", $dir, "/bK.svg")),
-                    (Color::Black, Role::Queen) => include_str!(concat!("../assets/", $dir, "/bQ.svg")),
-                    (Color::Black, Role::Rook) => include_str!(concat!("../assets/", $dir, "/bR.svg")),
-                    (Color::Black, Role::Bishop) => include_str!(concat!("../assets/", $dir, "/bB.svg")),
-                    (Color::Black, Role::Knight) => include_str!(concat!("../assets/", $dir, "/bN.svg")),
-                    (Color::Black, Role::Pawn) => include_str!(concat!("../assets/", $dir, "/bP.svg")),
+                    (Color::White, Role::King) => {
+                        include_str!(concat!("../assets/", $dir, "/wK.svg"))
+                    }
+                    (Color::White, Role::Queen) => {
+                        include_str!(concat!("../assets/", $dir, "/wQ.svg"))
+                    }
+                    (Color::White, Role::Rook) => {
+                        include_str!(concat!("../assets/", $dir, "/wR.svg"))
+                    }
+                    (Color::White, Role::Bishop) => {
+                        include_str!(concat!("../assets/", $dir, "/wB.svg"))
+                    }
+                    (Color::White, Role::Knight) => {
+                        include_str!(concat!("../assets/", $dir, "/wN.svg"))
+                    }
+                    (Color::White, Role::Pawn) => {
+                        include_str!(concat!("../assets/", $dir, "/wP.svg"))
+                    }
+                    (Color::Black, Role::King) => {
+                        include_str!(concat!("../assets/", $dir, "/bK.svg"))
+                    }
+                    (Color::Black, Role::Queen) => {
+                        include_str!(concat!("../assets/", $dir, "/bQ.svg"))
+                    }
+                    (Color::Black, Role::Rook) => {
+                        include_str!(concat!("../assets/", $dir, "/bR.svg"))
+                    }
+                    (Color::Black, Role::Bishop) => {
+                        include_str!(concat!("../assets/", $dir, "/bB.svg"))
+                    }
+                    (Color::Black, Role::Knight) => {
+                        include_str!(concat!("../assets/", $dir, "/bN.svg"))
+                    }
+                    (Color::Black, Role::Pawn) => {
+                        include_str!(concat!("../assets/", $dir, "/bP.svg"))
+                    }
                 }
             };
         }
@@ -111,23 +135,32 @@ impl PieceSet {
 /// Pure CPU work, a few milliseconds for all twelve.
 pub fn rasterize_piece(role: Role, color: Color, set: PieceSet) -> Result<Vec<u8>, String> {
     let svg = set.svg(role, color);
-    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default())
-        .map_err(|e| {
-            format!(
-                "{} {}{} svg parse failed: {e}",
-                set.name(),
-                color_name(color),
-                role_name(role)
-            )
-        })?;
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).map_err(|e| {
+        format!(
+            "{} {}{} svg parse failed: {e}",
+            set.name(),
+            color_name(color),
+            role_name(role)
+        )
+    })?;
 
     let size = tree.size();
     let sx = PIECE_RASTER as f32 / size.width();
     let sy = PIECE_RASTER as f32 / size.height();
 
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(PIECE_RASTER, PIECE_RASTER)
-        .ok_or_else(|| format!("{}{} raster alloc failed", color_name(color), role_name(role)))?;
-    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(sx, sy), &mut pixmap.as_mut());
+    let mut pixmap =
+        resvg::tiny_skia::Pixmap::new(PIECE_RASTER, PIECE_RASTER).ok_or_else(|| {
+            format!(
+                "{}{} raster alloc failed",
+                color_name(color),
+                role_name(role)
+            )
+        })?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(sx, sy),
+        &mut pixmap.as_mut(),
+    );
 
     // tiny-skia hands us premultiplied sRGBA and the piece shader blends with
     // One / OneMinusSrcAlpha, so the bytes are uploaded exactly as the
@@ -231,8 +264,7 @@ impl PiecePipeline {
         set: PieceSet,
     ) -> Self {
         // Rasterize all 12 pieces of the selected set into one atlas.
-        let atlas = piece_atlas(set)
-            .unwrap_or_else(|e| panic!("piece rasterization failed: {e}"));
+        let atlas = piece_atlas(set).unwrap_or_else(|e| panic!("piece rasterization failed: {e}"));
         let (atlas_w, atlas_h) = atlas_size();
         let atlas_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("piece_atlas"),
@@ -348,9 +380,21 @@ impl PiecePipeline {
                     array_stride: std::mem::size_of::<PieceVertex>() as wgpu::BufferAddress,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &[
-                        wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x2 },
-                        wgpu::VertexAttribute { offset: 8, shader_location: 1, format: wgpu::VertexFormat::Float32x2 },
-                        wgpu::VertexAttribute { offset: 16, shader_location: 2, format: wgpu::VertexFormat::Float32 },
+                        wgpu::VertexAttribute {
+                            offset: 0,
+                            shader_location: 0,
+                            format: wgpu::VertexFormat::Float32x2,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 8,
+                            shader_location: 1,
+                            format: wgpu::VertexFormat::Float32x2,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 16,
+                            shader_location: 2,
+                            format: wgpu::VertexFormat::Float32,
+                        },
                     ],
                 }],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -390,7 +434,11 @@ impl PiecePipeline {
                 conservative: false,
             },
             depth_stencil: None,
-            multisample: wgpu::MultisampleState { count: 1, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview: None,
             cache: None,
         });
@@ -404,8 +452,12 @@ impl PiecePipeline {
         let mut indices = Vec::with_capacity((MAX_QUADS * 6) as usize);
         for i in 0..MAX_QUADS {
             let base = i * 4;
-            indices.push(base); indices.push(base + 1); indices.push(base + 2);
-            indices.push(base); indices.push(base + 2); indices.push(base + 3);
+            indices.push(base);
+            indices.push(base + 1);
+            indices.push(base + 2);
+            indices.push(base);
+            indices.push(base + 2);
+            indices.push(base + 3);
         }
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("piece index buffer"),
@@ -430,7 +482,9 @@ impl PiecePipeline {
 
     pub fn resize(&mut self, queue: &wgpu::Queue, width: f32, height: f32) {
         let projection = glam::Mat4::orthographic_rh(0.0, width, height, 0.0, -1.0, 1.0);
-        let cam = CameraUniforms { view_proj: projection.to_cols_array_2d() };
+        let cam = CameraUniforms {
+            view_proj: projection.to_cols_array_2d(),
+        };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::cast_slice(&[cam]));
     }
 
@@ -515,19 +569,33 @@ impl PiecePipeline {
         let inset = 0.5;
         let cell_w = 1.0 / ATLAS_COLS as f32;
         let cell_h = 1.0 / ATLAS_ROWS as f32;
-        let u0 = (idx as u32 % ATLAS_COLS) as f32 * cell_w
-            + inset / PIECE_RASTER as f32;
-        let v0 = (idx as u32 / ATLAS_COLS) as f32 * cell_h
-            + inset / PIECE_RASTER as f32;
+        let u0 = (idx as u32 % ATLAS_COLS) as f32 * cell_w + inset / PIECE_RASTER as f32;
+        let v0 = (idx as u32 / ATLAS_COLS) as f32 * cell_h + inset / PIECE_RASTER as f32;
         let u1 = u0 + cell_w - 2.0 * inset / PIECE_RASTER as f32;
         let v1 = v0 + cell_h - 2.0 * inset / PIECE_RASTER as f32;
 
         let x0 = cx - size * 0.5;
         let y0 = cy - size * 0.5;
-        self.vertices.push(PieceVertex { position: [x0, y0], uv: [u0, v0], alpha });
-        self.vertices.push(PieceVertex { position: [x0 + size, y0], uv: [u1, v0], alpha });
-        self.vertices.push(PieceVertex { position: [x0 + size, y0 + size], uv: [u1, v1], alpha });
-        self.vertices.push(PieceVertex { position: [x0, y0 + size], uv: [u0, v1], alpha });
+        self.vertices.push(PieceVertex {
+            position: [x0, y0],
+            uv: [u0, v0],
+            alpha,
+        });
+        self.vertices.push(PieceVertex {
+            position: [x0 + size, y0],
+            uv: [u1, v0],
+            alpha,
+        });
+        self.vertices.push(PieceVertex {
+            position: [x0 + size, y0 + size],
+            uv: [u1, v1],
+            alpha,
+        });
+        self.vertices.push(PieceVertex {
+            position: [x0, y0 + size],
+            uv: [u0, v1],
+            alpha,
+        });
     }
 
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
@@ -562,22 +630,50 @@ mod tests {
     #[test]
     fn every_set_rasterizes_its_twelve_pieces() {
         for set in PieceSet::ALL {
-            for role in [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen, Role::King] {
+            for role in [
+                Role::Pawn,
+                Role::Knight,
+                Role::Bishop,
+                Role::Rook,
+                Role::Queen,
+                Role::King,
+            ] {
                 for color in [Color::White, Color::Black] {
                     let pixels = rasterize_piece(role, color, set).unwrap_or_else(|e| {
-                        panic!("{} {}{} failed: {e}", set.name(), color_name(color), role_name(role))
+                        panic!(
+                            "{} {}{} failed: {e}",
+                            set.name(),
+                            color_name(color),
+                            role_name(role)
+                        )
                     });
                     assert_eq!(pixels.len(), (PIECE_RASTER * PIECE_RASTER * 4) as usize);
                     // Premultiplied invariant: rgb never exceeds alpha.
-                    assert!(pixels.as_chunks::<4>().0.iter().all(|p| {
-                        p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]
-                    }), "{} {:?} {:?} is not premultiplied", set.name(), color, role);
-                    let opaque = pixels.as_chunks::<4>().0.iter().filter(|p| p[3] > 128).count();
+                    assert!(
+                        pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .all(|p| { p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3] }),
+                        "{} {:?} {:?} is not premultiplied",
+                        set.name(),
+                        color,
+                        role
+                    );
+                    let opaque = pixels
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .filter(|p| p[3] > 128)
+                        .count();
                     // A piece silhouette fills well over 5% of its cell.
                     assert!(
                         opaque as f32 > 0.05 * (PIECE_RASTER * PIECE_RASTER) as f32,
                         "{} {:?} {:?} silhouette too small: {} px",
-                        set.name(), color, role, opaque
+                        set.name(),
+                        color,
+                        role,
+                        opaque
                     );
                 }
             }
@@ -589,9 +685,15 @@ mod tests {
     fn every_set_builds_a_full_atlas() {
         let (w, h) = atlas_size();
         for set in PieceSet::ALL {
-            let atlas = piece_atlas(set).unwrap_or_else(|e| panic!("{} atlas failed: {e}", set.name()));
+            let atlas =
+                piece_atlas(set).unwrap_or_else(|e| panic!("{} atlas failed: {e}", set.name()));
             assert_eq!(atlas.len(), (w * h * 4) as usize);
-            let opaque = atlas.as_chunks::<4>().0.iter().filter(|p| p[3] > 128).count();
+            let opaque = atlas
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] > 128)
+                .count();
             assert!(opaque > 0, "{} atlas is empty", set.name());
         }
     }
@@ -601,9 +703,19 @@ mod tests {
     fn piece_indexes_are_unique() {
         use std::collections::HashSet;
         let mut seen = HashSet::new();
-        for role in [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen, Role::King] {
+        for role in [
+            Role::Pawn,
+            Role::Knight,
+            Role::Bishop,
+            Role::Rook,
+            Role::Queen,
+            Role::King,
+        ] {
             for color in [Color::White, Color::Black] {
-                assert!(seen.insert(piece_index(role, color)), "duplicate slot for {color:?} {role:?}");
+                assert!(
+                    seen.insert(piece_index(role, color)),
+                    "duplicate slot for {color:?} {role:?}"
+                );
             }
         }
         assert_eq!(seen.len(), 12);

@@ -1,22 +1,20 @@
-use winit::application::ApplicationHandler;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::window::{Window, WindowId};
-use winit::event::{WindowEvent, MouseButton, ElementState, KeyEvent};
-use winit::keyboard::{KeyCode, PhysicalKey};
 use shakmaty::fen::Fen;
 use shakmaty::san::San;
 use shakmaty::uci::UciMove;
-use shakmaty::FromSetup;
 use shakmaty::variant::{
     Antichess, Atomic, Crazyhouse, Horde, KingOfTheHill, RacingKings, ThreeCheck, Variant,
     VariantPosition,
 };
-use shakmaty::{
-    CastlingMode, Chess, Color, KnownOutcome, Move, Outcome, Position, Role, Square,
-};
+use shakmaty::FromSetup;
+use shakmaty::{CastlingMode, Chess, Color, KnownOutcome, Move, Outcome, Position, Role, Square};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{Window, WindowId};
 
 mod config;
 mod permissions;
@@ -364,7 +362,13 @@ impl Captures {
         let mut black_points = 0;
 
         // Pawns first, then ascending value, like a Lichess tray.
-        for role in [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen] {
+        for role in [
+            Role::Pawn,
+            Role::Knight,
+            Role::Bishop,
+            Role::Rook,
+            Role::Queen,
+        ] {
             let value = role_value(role);
             let black_missing = piece_count(&start, Color::Black, role)
                 .saturating_sub(piece_count(pos, Color::Black, role));
@@ -380,7 +384,11 @@ impl Captures {
             }
         }
 
-        Self { by_white, by_black, advantage: white_points - black_points }
+        Self {
+            by_white,
+            by_black,
+            advantage: white_points - black_points,
+        }
     }
 }
 
@@ -472,7 +480,11 @@ fn explosion_squares(center: Square) -> Vec<Square> {
 /// passant where the pawn stands beside it.
 fn captured_square(mv: Move) -> Option<Square> {
     match mv {
-        Move::Normal { capture: Some(_), to, .. } => Some(to),
+        Move::Normal {
+            capture: Some(_),
+            to,
+            ..
+        } => Some(to),
         Move::EnPassant { from, to } => Some(Square::from_coords(to.file(), from.rank())),
         _ => None,
     }
@@ -481,11 +493,7 @@ fn captured_square(mv: Move) -> Option<Square> {
 /// Build the visual blast for `mv` when it is a capture in an Atomic position.
 /// `prev` is the position before the move and `next` after it. Ghosts are only
 /// pieces shakmaty actually removed, so explosion-immune pawns stay solid.
-fn explosion_for(
-    prev: &VariantPosition,
-    next: &VariantPosition,
-    mv: Move,
-) -> Option<Explosion> {
+fn explosion_for(prev: &VariantPosition, next: &VariantPosition, mv: Move) -> Option<Explosion> {
     if prev.variant() != Variant::Atomic {
         return None;
     }
@@ -562,13 +570,19 @@ fn pocket_items(pos: &VariantPosition, color: Color) -> Vec<(Role, u8)> {
         return Vec::new();
     };
     let by_role = pockets.get(color);
-    [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen]
-        .into_iter()
-        .filter_map(|role| {
-            let count = *by_role.get(role);
-            (count > 0).then_some((role, count))
-        })
-        .collect()
+    [
+        Role::Pawn,
+        Role::Knight,
+        Role::Bishop,
+        Role::Rook,
+        Role::Queen,
+    ]
+    .into_iter()
+    .filter_map(|role| {
+        let count = *by_role.get(role);
+        (count > 0).then_some((role, count))
+    })
+    .collect()
 }
 
 /// Empty squares where `role` may be dropped, taken from shakmaty's legal
@@ -1508,7 +1522,10 @@ impl App {
             let board = match self.mode {
                 Mode::Live => self.live_board.as_ref().unwrap_or(&self.board),
                 Mode::Local => &self.board,
-                Mode::Play => self.online_game().map(|game| &game.board).unwrap_or(&self.board),
+                Mode::Play => self
+                    .online_game()
+                    .map(|game| &game.board)
+                    .unwrap_or(&self.board),
             };
             let (black_usable, white_usable) = match self.mode {
                 Mode::Live => (false, false),
@@ -1519,19 +1536,14 @@ impl App {
                         live && board.turn() == Color::White,
                     )
                 }
-                Mode::Play => {
-                    match &self.online {
-                        OnlineState::Active(game)
-                            if !game.game_over && game.board.turn() == game.my_color =>
-                        {
-                            (
-                                game.my_color == Color::Black,
-                                game.my_color == Color::White,
-                            )
-                        }
-                        _ => (false, false),
+                Mode::Play => match &self.online {
+                    OnlineState::Active(game)
+                        if !game.game_over && game.board.turn() == game.my_color =>
+                    {
+                        (game.my_color == Color::Black, game.my_color == Color::White)
                     }
-                }
+                    _ => (false, false),
+                },
             };
             (
                 pocket_items(board, Color::Black),
@@ -1691,7 +1703,9 @@ impl App {
     fn post_online_move(&mut self, mv: Move) {
         let game_id = self.online_game().map(|game| game.game_id.clone());
         let Some(game_id) = game_id else { return };
-        let Some(token) = self.token.clone() else { return };
+        let Some(token) = self.token.clone() else {
+            return;
+        };
         // Unit tests have no event loop and must never hit the network.
         let Some(proxy) = self.proxy.clone() else {
             return;
@@ -1725,7 +1739,9 @@ impl App {
     /// ("... sent"); the game stream reports the real outcome, and a transport
     /// failure replaces the notice with a redacted message.
     fn send_control(&mut self, kind: ui::ControlKind) {
-        let Some(game) = self.online_game() else { return };
+        let Some(game) = self.online_game() else {
+            return;
+        };
         if !matches!(self.online, OnlineState::Active(_)) {
             return;
         }
@@ -1767,14 +1783,11 @@ impl App {
             return;
         };
         let mv = self.active_board().and_then(|board| {
-            board
-                .legal_moves()
-                .into_iter()
-                .find(|&mv| {
-                    mv.from() == Some(from)
-                        && move_destination(mv, board) == to
-                        && mv.promotion() == Some(role)
-                })
+            board.legal_moves().into_iter().find(|&mv| {
+                mv.from() == Some(from)
+                    && move_destination(mv, board) == to
+                    && mv.promotion() == Some(role)
+            })
         });
         if let Some(mv) = mv {
             self.apply_move(mv);
@@ -1815,8 +1828,7 @@ impl App {
             self.board.play_unchecked(mv);
             self.side = self.board.turn();
             self.refresh_check_highlight();
-            self.explosion =
-                atomic_prev.and_then(|prev| explosion_for(&prev, &self.board, mv));
+            self.explosion = atomic_prev.and_then(|prev| explosion_for(&prev, &self.board, mv));
         } else {
             // Without a token there is nothing to post; leave the board and
             // history untouched rather than showing a move that never left.
@@ -1881,7 +1893,10 @@ impl App {
                 None
             }
         };
-        let side = board.as_ref().map(|board| board.turn()).unwrap_or(Color::White);
+        let side = board
+            .as_ref()
+            .map(|board| board.turn())
+            .unwrap_or(Color::White);
         if let Some(board) = board {
             self.live_board = Some(board);
         }
@@ -2210,10 +2225,7 @@ impl ApplicationHandler<NetEvent> for App {
         // A missing driver or an empty capability list makes the renderer
         // fail with an actionable message; there is nothing to show without
         // it, so the loop exits instead of running a black window.
-        match pollster::block_on(renderer::Renderer::new(
-            window.clone(),
-            self.config.pieces,
-        )) {
+        match pollster::block_on(renderer::Renderer::new(window.clone(), self.config.pieces)) {
             Ok(rend) => {
                 self.window = Some(window);
                 self.renderer = Some(rend);
@@ -2232,10 +2244,33 @@ impl ApplicationHandler<NetEvent> for App {
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: NetEvent) {
         match event {
-            NetEvent::FeaturedGame { channel, fen, white_name, white_rating, black_name, black_rating, white_secs, black_secs } => {
-                self.on_featured_game(channel, fen, white_name, white_rating, black_name, black_rating, white_secs, black_secs);
+            NetEvent::FeaturedGame {
+                channel,
+                fen,
+                white_name,
+                white_rating,
+                black_name,
+                black_rating,
+                white_secs,
+                black_secs,
+            } => {
+                self.on_featured_game(
+                    channel,
+                    fen,
+                    white_name,
+                    white_rating,
+                    black_name,
+                    black_rating,
+                    white_secs,
+                    black_secs,
+                );
             }
-            NetEvent::FenUpdate { channel, fen, white_secs, black_secs } => {
+            NetEvent::FenUpdate {
+                channel,
+                fen,
+                white_secs,
+                black_secs,
+            } => {
                 let board = match position_from_fen(&channel, &fen) {
                     Some(board) => board,
                     None => {
@@ -2246,8 +2281,9 @@ impl ApplicationHandler<NetEvent> for App {
                 let side = board.turn();
                 // Variant games can end without a standard checkmate/stalemate
                 // (exploded king, king in the centre, lost horde, check count).
-                let terminal =
-                    board.outcome().is_known() || board.is_variant_end() || board.halfmoves() >= 100;
+                let terminal = board.outcome().is_known()
+                    || board.is_variant_end()
+                    || board.halfmoves() >= 100;
                 // Derive the played move from the previously displayed board
                 // before overwriting it.
                 self.note_live_move(&board);
@@ -2344,7 +2380,8 @@ impl ApplicationHandler<NetEvent> for App {
             WindowEvent::Resized(size) => {
                 if let Some(rend) = self.renderer.as_mut() {
                     rend.resize(size);
-                    self.ui.layout(size.width.max(1) as f32, size.height.max(1) as f32);
+                    self.ui
+                        .layout(size.width.max(1) as f32, size.height.max(1) as f32);
                 }
                 needs_redraw = true;
             }
@@ -2357,22 +2394,31 @@ impl ApplicationHandler<NetEvent> for App {
                     || self.ui.challenge_open()
                     || !self.ui.controls().is_empty();
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
                 let (x, y) = self.cursor_pos;
                 self.handle_mouse_press(x as f32, y as f32);
                 needs_redraw = true;
             }
-            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
                 let (x, y) = self.cursor_pos;
                 needs_redraw = self.handle_mouse_release(x as f32, y as f32);
             }
             WindowEvent::KeyboardInput {
-                event: KeyEvent {
-                    physical_key: PhysicalKey::Code(code),
-                    state: ElementState::Pressed,
-                    text,
-                    ..
-                },
+                event:
+                    KeyEvent {
+                        physical_key: PhysicalKey::Code(code),
+                        state: ElementState::Pressed,
+                        text,
+                        ..
+                    },
                 ..
             } => {
                 // While the challenge panel is open every key belongs to the
@@ -2425,12 +2471,27 @@ impl ApplicationHandler<NetEvent> for App {
                 self.sync_controls();
                 let texts = self.build_texts();
                 let cursor = Some((self.cursor_pos.0 as f32, self.cursor_pos.1 as f32));
-                let mut quads: Vec<renderer::Quad> = self.ui.squares.iter().map(|r| {
-                    renderer::Quad { x: r.x, y: r.y, w: r.w, h: r.h, color: r.color }
-                }).collect();
+                let mut quads: Vec<renderer::Quad> = self
+                    .ui
+                    .squares
+                    .iter()
+                    .map(|r| renderer::Quad {
+                        x: r.x,
+                        y: r.y,
+                        w: r.w,
+                        h: r.h,
+                        color: r.color,
+                    })
+                    .collect();
 
                 for r in self.ui.promotion_quads(cursor) {
-                    quads.push(renderer::Quad { x: r.x, y: r.y, w: r.w, h: r.h, color: r.color });
+                    quads.push(renderer::Quad {
+                        x: r.x,
+                        y: r.y,
+                        w: r.w,
+                        h: r.h,
+                        color: r.color,
+                    });
                 }
                 // Action buttons and the modal challenge panel draw after the
                 // piece pass, so they cover the board instead of being hidden.
@@ -2438,7 +2499,13 @@ impl ApplicationHandler<NetEvent> for App {
                     .ui
                     .control_quads(cursor)
                     .into_iter()
-                    .map(|r| renderer::Quad { x: r.x, y: r.y, w: r.w, h: r.h, color: r.color })
+                    .map(|r| renderer::Quad {
+                        x: r.x,
+                        y: r.y,
+                        w: r.w,
+                        h: r.h,
+                        color: r.color,
+                    })
                     .collect();
                 for r in self.ui.challenge_quads(cursor) {
                     overlay_quads.push(renderer::Quad {
@@ -2452,18 +2519,27 @@ impl ApplicationHandler<NetEvent> for App {
                 // Selection tint behind the chosen pocket piece; quads draw
                 // under the piece pass, so it reads as a highlight.
                 for r in self.ui.pocket_quads() {
-                    quads.push(renderer::Quad { x: r.x, y: r.y, w: r.w, h: r.h, color: r.color });
+                    quads.push(renderer::Quad {
+                        x: r.x,
+                        y: r.y,
+                        w: r.w,
+                        h: r.h,
+                        color: r.color,
+                    });
                 }
-                let mut pieces: Vec<renderer::PieceElement> = self.ui.promotion_choices().iter().map(|c| {
-                    renderer::PieceElement {
+                let mut pieces: Vec<renderer::PieceElement> = self
+                    .ui
+                    .promotion_choices()
+                    .iter()
+                    .map(|c| renderer::PieceElement {
                         role: c.role,
                         color: c.color,
                         x: c.rect.x + c.rect.w * 0.5,
                         y: c.rect.y + c.rect.h * 0.5,
                         size: c.rect.h,
                         alpha: 1.0,
-                    }
-                }).collect();
+                    })
+                    .collect();
                 // Crazyhouse pocket icons (empty outside Crazyhouse); extra
                 // pieces, no new pipeline.
                 self.push_pocket_icons(&mut pieces);
@@ -2642,8 +2718,8 @@ fn lichess_worker(proxy: EventLoopProxy<NetEvent>) {
         channel_idx += 1;
         let started = Instant::now();
         log::info!("Connecting to Lichess TV stream (channel {})...", channel);
-        let result = lichess::stream_tv_feed(Some(channel), TV_CHANNEL_DWELL, |event| {
-            match event {
+        let result =
+            lichess::stream_tv_feed(Some(channel), TV_CHANNEL_DWELL, |event| match event {
                 lichess::TvStreamEvent::Featured(data) => {
                     let mut white_name = String::new();
                     let mut black_name = String::new();
@@ -2663,9 +2739,12 @@ fn lichess_worker(proxy: EventLoopProxy<NetEvent>) {
                     let _ = proxy.send_event(NetEvent::FeaturedGame {
                         channel: channel.to_string(),
                         fen: data.fen,
-                        white_name, white_rating,
-                        black_name, black_rating,
-                        white_secs, black_secs,
+                        white_name,
+                        white_rating,
+                        black_name,
+                        black_rating,
+                        white_secs,
+                        black_secs,
                     });
                 }
                 lichess::TvStreamEvent::Fen(data) => {
@@ -2676,8 +2755,7 @@ fn lichess_worker(proxy: EventLoopProxy<NetEvent>) {
                         black_secs: data.bc,
                     });
                 }
-            }
-        });
+            });
 
         match result {
             Ok(()) => log::info!("TV stream (channel {}) rotated", channel),
@@ -2700,8 +2778,8 @@ fn config_watcher(proxy: EventLoopProxy<NetEvent>, dir: PathBuf) {
     let (tx, rx) = std::sync::mpsc::channel();
     // Watch the directory, not the file: editors save by writing a temp file
     // and renaming it over `config.toml`, which would drop a file watch.
-    let mut watcher = match notify::recommended_watcher(
-        move |result: notify::Result<notify::Event>| {
+    let mut watcher =
+        match notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
             if let Ok(event) = result {
                 let touches_config = event
                     .paths
@@ -2712,14 +2790,13 @@ fn config_watcher(proxy: EventLoopProxy<NetEvent>, dir: PathBuf) {
                     let _ = tx.send(());
                 }
             }
-        },
-    ) {
-        Ok(watcher) => watcher,
-        Err(e) => {
-            log::warn!("Config hot-reload unavailable: {e}");
-            return;
-        }
-    };
+        }) {
+            Ok(watcher) => watcher,
+            Err(e) => {
+                log::warn!("Config hot-reload unavailable: {e}");
+                return;
+            }
+        };
     if let Err(e) = watcher.watch(&dir, RecursiveMode::NonRecursive) {
         log::warn!("Could not watch {}: {e}", dir.display());
         return;
@@ -2822,7 +2899,9 @@ fn online_error(context: &str, error: &lichess::Error, token: &lichess::Token) -
                 Some(404) => format!("{context} - not found on Lichess"),
                 Some(429) => "Lichess rate limit - retry shortly".to_string(),
                 Some(400) => "Lichess rejected the request".to_string(),
-                Some(status) if status >= 500 => "Lichess is having trouble - try again".to_string(),
+                Some(status) if status >= 500 => {
+                    "Lichess is having trouble - try again".to_string()
+                }
                 Some(status) => format!("Lichess returned HTTP {status}"),
                 None => "Network error - could not reach Lichess".to_string(),
             };
@@ -3000,9 +3079,7 @@ fn stream_started_game(
     game_id: &str,
 ) {
     for _ in 0..20 {
-        match api.stream_board_game(token, game_id, |event| {
-            forward_board_event(proxy, event)
-        }) {
+        match api.stream_board_game(token, game_id, |event| forward_board_event(proxy, event)) {
             Ok(()) => return,
             Err(e) if e.is_not_found() => {
                 std::thread::sleep(Duration::from_millis(250));
@@ -3296,7 +3373,10 @@ mod tests {
         let (x, y) = square_center(&app, e8);
         app.handle_board_click(x, y);
 
-        assert!(app.ui.promotion_open(), "menu should be open after the click");
+        assert!(
+            app.ui.promotion_open(),
+            "menu should be open after the click"
+        );
         assert_eq!(app.ui.promotion_from(), Some(e7));
         // The pawn has not moved yet.
         assert!(matches!(
@@ -3334,12 +3414,7 @@ mod tests {
 
     #[test]
     fn every_choice_produces_its_piece() {
-        for kind in [
-            Role::Queen,
-            Role::Rook,
-            Role::Bishop,
-            Role::Knight,
-        ] {
+        for kind in [Role::Queen, Role::Rook, Role::Bishop, Role::Knight] {
             let mut app = app_with_promoting_pawn();
             let e7 = Square::E7;
             let e8 = Square::E8;
@@ -3499,7 +3574,10 @@ mod tests {
         let (x, y) = square_center(&app, e2);
         app.handle_mouse_press(x, y);
         let (x, y) = square_center(&app, e4);
-        assert!(app.handle_cursor_moved(x, y), "the followed cursor needs a redraw");
+        assert!(
+            app.handle_cursor_moved(x, y),
+            "the followed cursor needs a redraw"
+        );
         assert!(app.ui.drag_moved());
 
         assert!(app.handle_mouse_release(x, y));
@@ -3583,7 +3661,10 @@ mod tests {
         app.handle_cursor_moved(x, y);
         app.handle_mouse_release(x, y);
 
-        assert!(app.ui.promotion_open(), "menu opens on release, as with a click");
+        assert!(
+            app.ui.promotion_open(),
+            "menu opens on release, as with a click"
+        );
         assert_eq!(app.ui.promotion_from(), Some(e7));
         assert!(!app.ui.is_dragging());
         // The pawn has not moved yet: the choice picks the promotion piece.
@@ -3616,8 +3697,20 @@ mod tests {
         assert!(!app.handle_cursor_moved(x, y));
         assert!(!app.handle_mouse_release(x, y));
         assert!(!app.ui.is_dragging());
-        assert!(app.live_board.as_ref().expect("live board").board().piece_at(e2).is_some());
-        assert!(app.live_board.as_ref().expect("live board").board().piece_at(Square::E4).is_none());
+        assert!(app
+            .live_board
+            .as_ref()
+            .expect("live board")
+            .board()
+            .piece_at(e2)
+            .is_some());
+        assert!(app
+            .live_board
+            .as_ref()
+            .expect("live board")
+            .board()
+            .piece_at(Square::E4)
+            .is_none());
     }
 
     #[test]
@@ -3655,8 +3748,7 @@ mod tests {
         assert!(pocket_items(&board, Color::Black).is_empty());
         assert!(drop_squares(&board, Role::Knight).is_empty());
 
-        let mut app =
-            app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        let mut app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
         app.sync_pockets();
         assert!(app.ui.pockets(Color::White).is_empty());
         assert!(app.ui.pockets(Color::Black).is_empty());
@@ -3680,14 +3772,20 @@ mod tests {
         let mv = find_drop(&board, Role::Queen, Square::D4).expect("legal drop");
         assert!(matches!(
             mv,
-            Move::Put { role: Role::Queen, to: Square::D4 }
+            Move::Put {
+                role: Role::Queen,
+                to: Square::D4
+            }
         ));
         assert_eq!(mv.from(), None, "drops have no origin square");
 
         let mut after = board.clone();
         after.play_unchecked(mv);
         assert_eq!(
-            after.board().piece_at(Square::D4).map(|p| (p.role, p.color)),
+            after
+                .board()
+                .piece_at(Square::D4)
+                .map(|p| (p.role, p.color)),
             Some((Role::Queen, Color::White))
         );
         let pockets = after.pockets().expect("crazyhouse pockets");
@@ -3703,7 +3801,10 @@ mod tests {
 
         // Clicking the pocket icon clears any board selection and lights up
         // the legal landing squares.
-        app.handle_board_click(icon.rect.x + icon.rect.w * 0.5, icon.rect.y + icon.rect.h * 0.5);
+        app.handle_board_click(
+            icon.rect.x + icon.rect.w * 0.5,
+            icon.rect.y + icon.rect.h * 0.5,
+        );
         assert_eq!(app.ui.selected_square(), None);
         assert_eq!(app.ui.selected_pocket_piece(), Some(Role::Queen));
         assert!(app.ui.is_move_target(Square::D4));
@@ -3712,7 +3813,10 @@ mod tests {
         let (x, y) = square_center(&app, Square::D4);
         app.handle_board_click(x, y);
         assert_eq!(
-            app.board.board().piece_at(Square::D4).map(|p| (p.role, p.color)),
+            app.board
+                .board()
+                .piece_at(Square::D4)
+                .map(|p| (p.role, p.color)),
             Some((Role::Queen, Color::White))
         );
         let pockets = app.board.pockets().expect("crazyhouse pockets");
@@ -3728,7 +3832,10 @@ mod tests {
         let mut app = app_from_crazyhouse_fen("r3k3/8/8/8/8/8/8/4K3[N] w - - 0 1");
         app.sync_pockets();
         let icon = *app.ui.pockets(Color::White).first().expect("pocket knight");
-        let (px, py) = (icon.rect.x + icon.rect.w * 0.5, icon.rect.y + icon.rect.h * 0.5);
+        let (px, py) = (
+            icon.rect.x + icon.rect.w * 0.5,
+            icon.rect.y + icon.rect.h * 0.5,
+        );
 
         app.handle_mouse_press(px, py);
         assert_eq!(app.ui.selected_pocket_piece(), Some(Role::Knight));
@@ -3740,7 +3847,10 @@ mod tests {
         assert!(app.handle_mouse_release(x, y));
 
         assert_eq!(
-            app.board.board().piece_at(Square::F6).map(|p| (p.role, p.color)),
+            app.board
+                .board()
+                .piece_at(Square::F6)
+                .map(|p| (p.role, p.color)),
             Some((Role::Knight, Color::White))
         );
         let pockets = app.board.pockets().expect("crazyhouse pockets");
@@ -3755,7 +3865,10 @@ mod tests {
         let mut app = app_from_crazyhouse_fen("r3k3/8/8/8/8/8/8/4K3[N] w - - 0 1");
         app.sync_pockets();
         let icon = *app.ui.pockets(Color::White).first().expect("pocket knight");
-        let (px, py) = (icon.rect.x + icon.rect.w * 0.5, icon.rect.y + icon.rect.h * 0.5);
+        let (px, py) = (
+            icon.rect.x + icon.rect.w * 0.5,
+            icon.rect.y + icon.rect.h * 0.5,
+        );
 
         // Released outside the board: nothing is dropped and the pocket
         // selection clears.
@@ -3809,7 +3922,10 @@ mod tests {
         assert_eq!(app.ui.pockets(Color::White).len(), 1);
         assert!(app.ui.pockets(Color::White).iter().all(|p| !p.interactive));
         let icon = *app.ui.pockets(Color::White).first().expect("pocket queen");
-        app.handle_board_click(icon.rect.x + icon.rect.w * 0.5, icon.rect.y + icon.rect.h * 0.5);
+        app.handle_board_click(
+            icon.rect.x + icon.rect.w * 0.5,
+            icon.rect.y + icon.rect.h * 0.5,
+        );
         assert_eq!(app.ui.selected_pocket_piece(), None);
         assert!(!app.ui.is_dragging());
     }
@@ -3843,11 +3959,8 @@ mod tests {
     fn atomic_capture_reports_the_blast_and_removed_pieces() {
         // exd5 with a black knight on c6 (explodes) and a white pawn on e6
         // (pawns are immune to Atomic explosions and must stay solid).
-        let prev = position_from_fen(
-            "atomic",
-            "4k3/8/2n1P3/3p4/4P3/8/8/4K3 w - - 0 1",
-        )
-        .expect("atomic fen");
+        let prev = position_from_fen("atomic", "4k3/8/2n1P3/3p4/4P3/8/8/4K3 w - - 0 1")
+            .expect("atomic fen");
         let mv = find_move(&prev, Square::E4, Square::D5);
         let mut next = prev.clone();
         next.play_unchecked(mv);
@@ -3863,7 +3976,10 @@ mod tests {
             .iter()
             .find(|ghost| ghost.square == Square::D5)
             .expect("captured pawn ghost");
-        assert!(captured.captured, "the piece on the destination fades faster");
+        assert!(
+            captured.captured,
+            "the piece on the destination fades faster"
+        );
         assert_eq!((captured.role, captured.color), (Role::Pawn, Color::Black));
 
         let knight = explosion
@@ -3876,8 +3992,14 @@ mod tests {
 
         // Neither the mover's origin nor the immune pawn becomes a ghost;
         // both survive shakmaty's blast.
-        assert!(!explosion.ghosts.iter().any(|ghost| ghost.square == Square::E4));
-        assert!(!explosion.ghosts.iter().any(|ghost| ghost.square == Square::E6));
+        assert!(!explosion
+            .ghosts
+            .iter()
+            .any(|ghost| ghost.square == Square::E4));
+        assert!(!explosion
+            .ghosts
+            .iter()
+            .any(|ghost| ghost.square == Square::E6));
         assert_eq!(
             next.board().piece_at(Square::E6).map(|p| (p.role, p.color)),
             Some((Role::Pawn, Color::White))
@@ -3887,18 +4009,14 @@ mod tests {
     #[test]
     fn only_atomic_captures_explode() {
         let quiet_prev =
-            position_from_fen("atomic", "4k3/8/2n5/3p4/4P3/8/8/4K3 w - - 0 1")
-                .expect("atomic fen");
+            position_from_fen("atomic", "4k3/8/2n5/3p4/4P3/8/8/4K3 w - - 0 1").expect("atomic fen");
         let quiet = find_move(&quiet_prev, Square::E4, Square::E5);
         let mut quiet_next = quiet_prev.clone();
         quiet_next.play_unchecked(quiet);
         assert!(explosion_for(&quiet_prev, &quiet_next, quiet).is_none());
 
-        let standard = position_from_fen(
-            "standard",
-            "r3k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1",
-        )
-        .expect("standard fen");
+        let standard = position_from_fen("standard", "r3k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")
+            .expect("standard fen");
         let capture = find_move(&standard, Square::E4, Square::D5);
         let mut next = standard.clone();
         next.play_unchecked(capture);
@@ -3949,7 +4067,10 @@ mod tests {
         );
         assert!(app.board.board().piece_at(Square::D5).is_none());
         assert_eq!(
-            app.board.board().piece_at(Square::C4).map(|p| (p.role, p.color)),
+            app.board
+                .board()
+                .piece_at(Square::C4)
+                .map(|p| (p.role, p.color)),
             Some((Role::Pawn, Color::White)),
             "shakmaty keeps pawns out of the blast"
         );
@@ -3996,8 +4117,8 @@ mod tests {
 
     #[test]
     fn live_atomic_capture_derives_the_blast() {
-        let prev = position_from_fen("atomic", "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")
-            .expect("atomic fen");
+        let prev =
+            position_from_fen("atomic", "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1").expect("atomic fen");
         let mv = find_move(&prev, Square::E4, Square::D5);
         let mut next = prev.clone();
         next.play_unchecked(mv);
@@ -4009,7 +4130,10 @@ mod tests {
 
         let explosion = app.explosion.as_ref().expect("TV capture explodes");
         assert!(explosion.squares.contains(&Square::D5));
-        assert!(explosion.ghosts.iter().any(|ghost| ghost.square == Square::D5));
+        assert!(explosion
+            .ghosts
+            .iter()
+            .any(|ghost| ghost.square == Square::D5));
 
         // A quiet TV move clears the blast rather than leaving it stale.
         let quiet_prev = next;
@@ -4023,8 +4147,8 @@ mod tests {
 
     #[test]
     fn background_tv_captures_do_not_explode_local_games() {
-        let prev = position_from_fen("atomic", "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")
-            .expect("atomic fen");
+        let prev =
+            position_from_fen("atomic", "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1").expect("atomic fen");
         let mv = find_move(&prev, Square::E4, Square::D5);
         let mut next = prev.clone();
         next.play_unchecked(mv);
@@ -4039,7 +4163,10 @@ mod tests {
     }
 
     /// Text element whose contents match `needle`.
-    fn text_named<'a>(texts: &'a [renderer::TextElement], needle: &str) -> &'a renderer::TextElement {
+    fn text_named<'a>(
+        texts: &'a [renderer::TextElement],
+        needle: &str,
+    ) -> &'a renderer::TextElement {
         texts
             .iter()
             .find(|t| t.text == needle)
@@ -4073,11 +4200,17 @@ mod tests {
             let texts = app.build_texts();
             for file in 0..8u8 {
                 let label = ((b'a' + file) as char).to_string();
-                assert!(texts.iter().any(|t| t.text == label), "missing file {label}");
+                assert!(
+                    texts.iter().any(|t| t.text == label),
+                    "missing file {label}"
+                );
             }
             for rank in 0..8u8 {
                 let label = ((b'1' + rank) as char).to_string();
-                assert!(texts.iter().any(|t| t.text == label), "missing rank {label}");
+                assert!(
+                    texts.iter().any(|t| t.text == label),
+                    "missing rank {label}"
+                );
             }
         }
     }
@@ -4120,9 +4253,15 @@ mod tests {
         let texts = app.build_texts();
         let (light, dark) = ui::BoardTheme::Brown.colors();
         // a1 is a dark square, so its file letter uses the light tint.
-        assert_eq!(text_named(&texts, "a").color, [light[0], light[1], light[2], 1.0]);
+        assert_eq!(
+            text_named(&texts, "a").color,
+            [light[0], light[1], light[2], 1.0]
+        );
         // b1 is light, so its letter uses the dark tint.
-        assert_eq!(text_named(&texts, "b").color, [dark[0], dark[1], dark[2], 1.0]);
+        assert_eq!(
+            text_named(&texts, "b").color,
+            [dark[0], dark[1], dark[2], 1.0]
+        );
     }
 
     #[test]
@@ -4143,8 +4282,14 @@ mod tests {
 
         let texts = app.build_texts();
         let (light, dark) = ui::BoardTheme::Wood.colors();
-        assert_eq!(text_named(&texts, "a").color, [light[0], light[1], light[2], 1.0]);
-        assert_eq!(text_named(&texts, "b").color, [dark[0], dark[1], dark[2], 1.0]);
+        assert_eq!(
+            text_named(&texts, "a").color,
+            [light[0], light[1], light[2], 1.0]
+        );
+        assert_eq!(
+            text_named(&texts, "b").color,
+            [dark[0], dark[1], dark[2], 1.0]
+        );
     }
 
     #[test]
@@ -4175,7 +4320,10 @@ mod tests {
         let prev = position_from_fen("standard", start).expect("start fen");
         let mut next = prev.clone();
         play_uci(&mut next, "e2e4");
-        assert_eq!(derive_last_move(&prev, &next), Some((Square::E2, Square::E4)));
+        assert_eq!(
+            derive_last_move(&prev, &next),
+            Some((Square::E2, Square::E4))
+        );
 
         // Capture.
         let prev = position_from_fen(
@@ -4185,28 +4333,40 @@ mod tests {
         .expect("capture fen");
         let mut next = prev.clone();
         play_uci(&mut next, "e4d5");
-        assert_eq!(derive_last_move(&prev, &next), Some((Square::E4, Square::D5)));
+        assert_eq!(
+            derive_last_move(&prev, &next),
+            Some((Square::E4, Square::D5))
+        );
 
         // Castling maps to the king's destination, not the rook's.
-        let prev =
-            position_from_fen("standard", "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").expect("castle fen");
+        let prev = position_from_fen("standard", "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")
+            .expect("castle fen");
         let mut next = prev.clone();
         play_uci(&mut next, "e1g1");
-        assert_eq!(derive_last_move(&prev, &next), Some((Square::E1, Square::G1)));
+        assert_eq!(
+            derive_last_move(&prev, &next),
+            Some((Square::E1, Square::G1))
+        );
 
         // En passant.
         let prev = position_from_fen("standard", "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1")
             .expect("en passant fen");
         let mut next = prev.clone();
         play_uci(&mut next, "e5d6");
-        assert_eq!(derive_last_move(&prev, &next), Some((Square::E5, Square::D6)));
+        assert_eq!(
+            derive_last_move(&prev, &next),
+            Some((Square::E5, Square::D6))
+        );
 
         // Promotion.
         let prev =
             position_from_fen("standard", "8/4P3/8/8/8/8/8/4K2k w - - 0 1").expect("promotion fen");
         let mut next = prev.clone();
         play_uci(&mut next, "e7e8q");
-        assert_eq!(derive_last_move(&prev, &next), Some((Square::E7, Square::E8)));
+        assert_eq!(
+            derive_last_move(&prev, &next),
+            Some((Square::E7, Square::E8))
+        );
     }
 
     #[test]
@@ -4249,8 +4409,8 @@ mod tests {
         assert_eq!(app.history, vec!["e4"]);
 
         // A background TV frame from a different game arrives.
-        let prev = position_from_fen("atomic", "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")
-            .expect("atomic fen");
+        let prev =
+            position_from_fen("atomic", "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1").expect("atomic fen");
         let mv = find_move(&prev, Square::E4, Square::D5);
         let mut next = prev.clone();
         next.play_unchecked(mv);
@@ -4393,12 +4553,12 @@ mod tests {
         assert_renderable(&online.build_texts());
 
         // The challenge panel owns the whole text pass while open.
-        let mut challenger = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        let mut challenger =
+            app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
         challenger.open_challenge_panel();
         challenger.challenge_opponent = "Some Name".to_string();
-        challenger.challenge_error = Some(
-            "No API token - set it in ~/.config/lichess-rs/token".to_string(),
-        );
+        challenger.challenge_error =
+            Some("No API token - set it in ~/.config/lichess-rs/token".to_string());
         assert_renderable(&challenger.build_texts());
     }
 
@@ -4597,7 +4757,10 @@ mod tests {
         assert_eq!(game.black_name, "them");
         assert_eq!(game.white_clock, 300.0);
         assert!(!game.game_over);
-        assert_eq!(app.online_game().map(|g| g.game_id.as_str()), Some("abcd1234"));
+        assert_eq!(
+            app.online_game().map(|g| g.game_id.as_str()),
+            Some("abcd1234")
+        );
         assert!(app.can_select_piece(Color::White));
         assert!(!app.can_select_piece(Color::Black));
     }
@@ -4616,7 +4779,10 @@ mod tests {
         assert!(game.game_over);
         assert_eq!(game.winner, Some(Color::Black));
         // The final position is still on screen and no longer playable.
-        assert_eq!(app.online_game().map(|g| g.game_id.as_str()), Some("abcd1234"));
+        assert_eq!(
+            app.online_game().map(|g| g.game_id.as_str()),
+            Some("abcd1234")
+        );
         assert!(!app.can_select_piece(Color::White));
         assert!(app.active_board().is_none());
     }
@@ -4732,7 +4898,8 @@ mod tests {
     }
 
     #[test]
-    fn a_blitz_random_seek_is_rejected_before_any_worker() {        let mut app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    fn a_blitz_random_seek_is_rejected_before_any_worker() {
+        let mut app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
         app.challenge_opponent.clear();
         app.token = Some(lichess::Token::new("s3cret"));
         app.open_challenge_panel();
@@ -4850,7 +5017,10 @@ mod tests {
 
         app.on_online_state(online_state("", "resigned", Some("white")));
 
-        assert!(!app.ui.promotion_open(), "the menu must not outlive the game");
+        assert!(
+            !app.ui.promotion_open(),
+            "the menu must not outlive the game"
+        );
         assert!(app.ui.selected_square().is_none());
         assert!(matches!(app.online, OnlineState::Finished(_)));
     }
@@ -4887,7 +5057,8 @@ mod tests {
     #[test]
     fn local_moves_stop_when_the_game_is_over() {
         // A mate whatever how it is reached, nothing may follow.
-        let mut app = app_from_fen("r1bqk1nr/pppp1Qpp/2n5/2b1p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4");
+        let mut app =
+            app_from_fen("r1bqk1nr/pppp1Qpp/2n5/2b1p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4");
         assert!(app.local_game_over());
         assert!(app.board.board().piece_at(Square::E1).is_some());
 
@@ -4924,7 +5095,11 @@ mod tests {
         // The opponent accepts a takeback: the echoed list shrinks by a ply.
         app.on_online_state(online_state("e2e4", "started", None));
 
-        assert_eq!(app.history, vec!["e4"], "history must rewind with the server");
+        assert_eq!(
+            app.history,
+            vec!["e4"],
+            "history must rewind with the server"
+        );
         assert_eq!(
             app.ui.last_move(),
             Some((Square::E2, Square::E4)),
@@ -4976,7 +5151,10 @@ mod tests {
             assert!(game.pending.is_none());
             assert_eq!(game.server_moves, vec!["e2e4".to_string()]);
             assert_eq!(game.board.turn(), Color::Black);
-            assert_eq!(game.board.board().piece_at(Square::E4).map(|p| p.role), Some(Role::Pawn));
+            assert_eq!(
+                game.board.board().piece_at(Square::E4).map(|p| p.role),
+                Some(Role::Pawn)
+            );
         }
         assert_eq!(app.history, vec!["e4".to_string()]);
 
@@ -5101,7 +5279,8 @@ mod tests {
     }
 
     #[test]
-    fn local_play_has_no_player_bars() {        let app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    fn local_play_has_no_player_bars() {
+        let app = app_from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
         assert_eq!(app.mode, Mode::Local);
         assert!(app.player_bars().is_none());
     }

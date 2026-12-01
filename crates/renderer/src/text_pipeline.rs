@@ -1,7 +1,7 @@
-use std::collections::HashMap;
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
-use wgpu::util::DeviceExt;
 use crate::quad_pipeline::CameraUniforms;
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+use std::collections::HashMap;
+use wgpu::util::DeviceExt;
 
 const ATLAS_SIZE: u32 = 2048;
 const RASTER_HEIGHT: f32 = 128.0;
@@ -86,7 +86,13 @@ fn load_font_bytes() -> Vec<u8> {
 }
 
 impl TextPipeline {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, width: f32, height: f32) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        width: f32,
+        height: f32,
+    ) -> Self {
         // Always succeeds: a system font is preferred, the embedded copy is
         // the guarantee behind the return type.
         let font_bytes = load_font_bytes();
@@ -133,38 +139,48 @@ impl TextPipeline {
                     }
                 });
 
-                glyphs.insert(ch, GlyphInfo {
-                    uv: [
-                        pen_x / ATLAS_SIZE as f32,
-                        pen_y / ATLAS_SIZE as f32,
-                        (pen_x + gw) / ATLAS_SIZE as f32,
-                        (pen_y + gh) / ATLAS_SIZE as f32,
-                    ],
-                    width: gw,
-                    height: gh,
-                    offset_x: bounds.min.x,
-                    offset_y: bounds.min.y,
-                    advance,
-                    has_bitmap: true,
-                });
+                glyphs.insert(
+                    ch,
+                    GlyphInfo {
+                        uv: [
+                            pen_x / ATLAS_SIZE as f32,
+                            pen_y / ATLAS_SIZE as f32,
+                            (pen_x + gw) / ATLAS_SIZE as f32,
+                            (pen_y + gh) / ATLAS_SIZE as f32,
+                        ],
+                        width: gw,
+                        height: gh,
+                        offset_x: bounds.min.x,
+                        offset_y: bounds.min.y,
+                        advance,
+                        has_bitmap: true,
+                    },
+                );
                 pen_x += gw + PAD;
             } else {
                 // No outline (e.g. space): record advance only.
-                glyphs.insert(ch, GlyphInfo {
-                    uv: [0.0; 4],
-                    width: 0.0,
-                    height: 0.0,
-                    offset_x: 0.0,
-                    offset_y: 0.0,
-                    advance,
-                    has_bitmap: false,
-                });
+                glyphs.insert(
+                    ch,
+                    GlyphInfo {
+                        uv: [0.0; 4],
+                        width: 0.0,
+                        height: 0.0,
+                        offset_x: 0.0,
+                        offset_y: 0.0,
+                        advance,
+                        has_bitmap: false,
+                    },
+                );
             }
         }
 
         let atlas_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("glyph_atlas"),
-            size: wgpu::Extent3d { width: ATLAS_SIZE, height: ATLAS_SIZE, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: ATLAS_SIZE,
+                height: ATLAS_SIZE,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -175,8 +191,16 @@ impl TextPipeline {
         queue.write_texture(
             atlas_texture.as_image_copy(),
             &atlas_data,
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(ATLAS_SIZE), rows_per_image: Some(ATLAS_SIZE) },
-            wgpu::Extent3d { width: ATLAS_SIZE, height: ATLAS_SIZE, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(ATLAS_SIZE),
+                rows_per_image: Some(ATLAS_SIZE),
+            },
+            wgpu::Extent3d {
+                width: ATLAS_SIZE,
+                height: ATLAS_SIZE,
+                depth_or_array_layers: 1,
+            },
         );
         let atlas_view = atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -215,7 +239,10 @@ impl TextPipeline {
         });
         let camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             layout: &camera_bgl,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera_buffer.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera_buffer.as_entire_binding(),
+            }],
             label: Some("text_camera_bg"),
         });
 
@@ -243,8 +270,14 @@ impl TextPipeline {
         let atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             layout: &atlas_bgl,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&atlas_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&atlas_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
             ],
             label: Some("atlas_bg"),
         });
@@ -268,9 +301,21 @@ impl TextPipeline {
                     array_stride: std::mem::size_of::<TextVertex>() as wgpu::BufferAddress,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &[
-                        wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x2 },
-                        wgpu::VertexAttribute { offset: 8, shader_location: 1, format: wgpu::VertexFormat::Float32x2 },
-                        wgpu::VertexAttribute { offset: 16, shader_location: 2, format: wgpu::VertexFormat::Float32x4 },
+                        wgpu::VertexAttribute {
+                            offset: 0,
+                            shader_location: 0,
+                            format: wgpu::VertexFormat::Float32x2,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 8,
+                            shader_location: 1,
+                            format: wgpu::VertexFormat::Float32x2,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 16,
+                            shader_location: 2,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
                     ],
                 }],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -306,7 +351,11 @@ impl TextPipeline {
                 conservative: false,
             },
             depth_stencil: None,
-            multisample: wgpu::MultisampleState { count: 1, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview: None,
             cache: None,
         });
@@ -320,8 +369,12 @@ impl TextPipeline {
         let mut indices = Vec::with_capacity((MAX_QUADS * 6) as usize);
         for i in 0..MAX_QUADS {
             let base = i * 4;
-            indices.push(base); indices.push(base + 1); indices.push(base + 2);
-            indices.push(base); indices.push(base + 2); indices.push(base + 3);
+            indices.push(base);
+            indices.push(base + 1);
+            indices.push(base + 2);
+            indices.push(base);
+            indices.push(base + 2);
+            indices.push(base + 3);
         }
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("text index buffer"),
@@ -346,7 +399,9 @@ impl TextPipeline {
 
     pub fn resize(&mut self, queue: &wgpu::Queue, width: f32, height: f32) {
         let projection = glam::Mat4::orthographic_rh(0.0, width, height, 0.0, -1.0, 1.0);
-        let cam = CameraUniforms { view_proj: projection.to_cols_array_2d() };
+        let cam = CameraUniforms {
+            view_proj: projection.to_cols_array_2d(),
+        };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::cast_slice(&[cam]));
     }
 
@@ -367,11 +422,7 @@ impl TextPipeline {
     }
 
     // One entry point that uploads the whole text scene to the GPU.
-    pub fn prepare(
-        &mut self,
-        queue: &wgpu::Queue,
-        texts: &[TextElement],
-    ) {
+    pub fn prepare(&mut self, queue: &wgpu::Queue, texts: &[TextElement]) {
         self.vertices.clear();
 
         // Texts
@@ -402,7 +453,15 @@ impl TextPipeline {
             // Copy the glyph data out so the immutable borrow of self.glyphs
             // ends before we mutably borrow self to push vertices.
             let glyph = self.glyphs.get(&ch).map(|g| {
-                (g.uv, g.width, g.height, g.offset_x, g.offset_y, g.advance, g.has_bitmap)
+                (
+                    g.uv,
+                    g.width,
+                    g.height,
+                    g.offset_x,
+                    g.offset_y,
+                    g.advance,
+                    g.has_bitmap,
+                )
             });
             if let Some((uv, gw, gh, ox, oy, advance, has_bitmap)) = glyph {
                 if has_bitmap {
@@ -418,10 +477,26 @@ impl TextPipeline {
     }
 
     fn push_quad(&mut self, x: f32, y: f32, w: f32, h: f32, uv: [f32; 4], color: [f32; 4]) {
-        self.vertices.push(TextVertex { position: [x, y], uv: [uv[0], uv[1]], color });
-        self.vertices.push(TextVertex { position: [x + w, y], uv: [uv[2], uv[1]], color });
-        self.vertices.push(TextVertex { position: [x + w, y + h], uv: [uv[2], uv[3]], color });
-        self.vertices.push(TextVertex { position: [x, y + h], uv: [uv[0], uv[3]], color });
+        self.vertices.push(TextVertex {
+            position: [x, y],
+            uv: [uv[0], uv[1]],
+            color,
+        });
+        self.vertices.push(TextVertex {
+            position: [x + w, y],
+            uv: [uv[2], uv[1]],
+            color,
+        });
+        self.vertices.push(TextVertex {
+            position: [x + w, y + h],
+            uv: [uv[2], uv[3]],
+            color,
+        });
+        self.vertices.push(TextVertex {
+            position: [x, y + h],
+            uv: [uv[0], uv[3]],
+            color,
+        });
     }
 
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {

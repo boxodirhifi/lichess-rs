@@ -34,7 +34,13 @@ pub struct QuadPipeline {
 }
 
 impl QuadPipeline {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, width: f32, height: f32) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        width: f32,
+        height: f32,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Quad Shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("rect_shader.wgsl").into()),
@@ -86,8 +92,16 @@ impl QuadPipeline {
                     array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &[
-                        wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x2 },
-                        wgpu::VertexAttribute { offset: std::mem::size_of::<[f32; 2]>() as wgpu::BufferAddress, shader_location: 1, format: wgpu::VertexFormat::Float32x3 },
+                        wgpu::VertexAttribute {
+                            offset: 0,
+                            shader_location: 0,
+                            format: wgpu::VertexFormat::Float32x2,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: std::mem::size_of::<[f32; 2]>() as wgpu::BufferAddress,
+                            shader_location: 1,
+                            format: wgpu::VertexFormat::Float32x3,
+                        },
                     ],
                 }],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -112,7 +126,11 @@ impl QuadPipeline {
                 conservative: false,
             },
             depth_stencil: None,
-            multisample: wgpu::MultisampleState { count: 1, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview: None,
             cache: None,
         });
@@ -128,8 +146,12 @@ impl QuadPipeline {
         let mut indices = Vec::with_capacity((max_quads * 6) as usize);
         for i in 0..max_quads {
             let base = i * 4;
-            indices.push(base); indices.push(base + 1); indices.push(base + 2);
-            indices.push(base); indices.push(base + 2); indices.push(base + 3);
+            indices.push(base);
+            indices.push(base + 1);
+            indices.push(base + 2);
+            indices.push(base);
+            indices.push(base + 2);
+            indices.push(base + 3);
         }
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Static Index Buffer"),
@@ -153,21 +175,43 @@ impl QuadPipeline {
 
     pub fn resize(&mut self, queue: &wgpu::Queue, width: f32, height: f32) {
         let projection = glam::Mat4::orthographic_rh(0.0, width, height, 0.0, -1.0, 1.0);
-        let camera_uniforms = CameraUniforms { view_proj: projection.to_cols_array_2d() };
-        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&[camera_uniforms]));
+        let camera_uniforms = CameraUniforms {
+            view_proj: projection.to_cols_array_2d(),
+        };
+        queue.write_buffer(
+            &self.uniform_buffer,
+            0,
+            bytemuck::cast_slice(&[camera_uniforms]),
+        );
     }
 
     pub fn prepare(&mut self, queue: &wgpu::Queue, quads: &[Quad]) {
         self.vertex_data.clear();
         for q in quads {
-            self.vertex_data.push(Vertex { position: [q.x, q.y], color: q.color });
-            self.vertex_data.push(Vertex { position: [q.x + q.w, q.y], color: q.color });
-            self.vertex_data.push(Vertex { position: [q.x + q.w, q.y + q.h], color: q.color });
-            self.vertex_data.push(Vertex { position: [q.x, q.y + q.h], color: q.color });
+            self.vertex_data.push(Vertex {
+                position: [q.x, q.y],
+                color: q.color,
+            });
+            self.vertex_data.push(Vertex {
+                position: [q.x + q.w, q.y],
+                color: q.color,
+            });
+            self.vertex_data.push(Vertex {
+                position: [q.x + q.w, q.y + q.h],
+                color: q.color,
+            });
+            self.vertex_data.push(Vertex {
+                position: [q.x, q.y + q.h],
+                color: q.color,
+            });
         }
         self.draw_count = quads.len() as u32;
         if !self.vertex_data.is_empty() {
-            queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&self.vertex_data));
+            queue.write_buffer(
+                &self.vertex_buffer,
+                0,
+                bytemuck::cast_slice(&self.vertex_data),
+            );
         }
     }
 

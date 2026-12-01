@@ -27,8 +27,8 @@
 
 use crate::token::Token;
 use crate::types::{
-    Account, BoardStreamEvent, ChallengeCreated, ChallengeStatus, GameSnapshot, PlayingGames, TvGame,
-    TvStreamEvent,
+    Account, BoardStreamEvent, ChallengeCreated, ChallengeStatus, GameSnapshot, PlayingGames,
+    TvGame, TvStreamEvent,
 };
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -302,10 +302,7 @@ pub fn validate_seek_clock(limit_secs: u32, increment_secs: u32) -> Result<(), E
 /// Lichess game ids are short base62 strings.
 pub fn validate_game_id(id: &str) -> Result<(), Error> {
     if !(4..=16).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(invalid(
-            "game id",
-            "must be 4–16 ASCII letters or digits",
-        ));
+        return Err(invalid("game id", "must be 4–16 ASCII letters or digits"));
     }
     Ok(())
 }
@@ -313,7 +310,8 @@ pub fn validate_game_id(id: &str) -> Result<(), Error> {
 /// Board API moves are UCI: `e2e4`, `e7e8q`, castling `e1g1`.
 pub fn validate_uci(uci: &str) -> Result<(), Error> {
     let bytes = uci.as_bytes();
-    let square = |file: u8, rank: u8| (b'a'..=b'h').contains(&file) && (b'1'..=b'8').contains(&rank);
+    let square =
+        |file: u8, rank: u8| (b'a'..=b'h').contains(&file) && (b'1'..=b'8').contains(&rank);
     let ok = match bytes.len() {
         4 | 5 => {
             square(bytes[0], bytes[1])
@@ -555,7 +553,10 @@ impl ApiClient {
     /// Execute a request with the shared 429 retry schedule. TLS verification
     /// is ureq's default; nothing here can disable it.
     fn call(&self, request: ureq::Request) -> Result<ureq::Response, Error> {
-        with_retries(|| request.clone().call().map_err(map_ureq), std::thread::sleep)
+        with_retries(
+            || request.clone().call().map_err(map_ureq),
+            std::thread::sleep,
+        )
     }
 
     fn get_json<T: serde::de::DeserializeOwned>(
@@ -724,12 +725,7 @@ impl ApiClient {
     }
 
     /// Play a validated UCI move. Requires the `board:play` scope.
-    pub fn play_board_move(
-        &self,
-        token: &Token,
-        game_id: &str,
-        uci: &str,
-    ) -> Result<(), Error> {
+    pub fn play_board_move(&self, token: &Token, game_id: &str, uci: &str) -> Result<(), Error> {
         validate_game_id(game_id)?;
         validate_uci(uci)?;
         self.call(self.post(token, &format!("/api/board/game/{game_id}/move/{uci}")))?;
@@ -848,7 +844,16 @@ mod tests {
 
     #[test]
     fn clock_bounds_are_enforced() {
-        for ok in [(0, 0), (15, 0), (30, 1), (45, 2), (60, 3), (90, 0), (300, 60), (10_800, 0)] {
+        for ok in [
+            (0, 0),
+            (15, 0),
+            (30, 1),
+            (45, 2),
+            (60, 3),
+            (90, 0),
+            (300, 60),
+            (10_800, 0),
+        ] {
             assert!(validate_clock(ok.0, ok.1).is_ok(), "{ok:?}");
         }
         assert!(validate_clock(10_860, 0).is_err());
@@ -922,7 +927,10 @@ mod tests {
         // `time` is in whole minutes, `increment` in seconds.
         assert!(form.contains(&("time", "10".to_string())), "{form:?}");
         assert!(form.contains(&("increment", "5".to_string())), "{form:?}");
-        assert!(form.contains(&("variant", "standard".to_string())), "{form:?}");
+        assert!(
+            form.contains(&("variant", "standard".to_string())),
+            "{form:?}"
+        );
         assert!(form.contains(&("color", "black".to_string())), "{form:?}");
     }
 
@@ -1060,9 +1068,7 @@ mod tests {
     }
 
     fn read_request(stream: &mut TcpStream) -> String {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .ok();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
         loop {
@@ -1233,8 +1239,7 @@ mod tests {
     fn unknown_challenge_outcomes_are_protocol_errors() {
         let body = format!(
             "{}\n{}\n",
-            r#"{"id":"abcd1234","url":null,"status":"created"}"#,
-            r#"{"done":"exploded"}"#,
+            r#"{"id":"abcd1234","url":null,"status":"created"}"#, r#"{"done":"exploded"}"#,
         );
         let server = Server::start(vec![response("200 OK", &body)]);
         let client = ApiClient::for_local_test(server.base());
@@ -1266,7 +1271,10 @@ mod tests {
         let client = ApiClient::for_local_test(server.base());
         let error = client.account_me(&Token::new("s3cret")).unwrap_err();
         assert_eq!(error.http_status(), Some(400));
-        assert_eq!(error.server_message().as_deref(), Some("Invalid time control"));
+        assert_eq!(
+            error.server_message().as_deref(),
+            Some("Invalid time control")
+        );
         assert!(error.to_string().contains("Invalid time control"));
     }
 
@@ -1314,10 +1322,7 @@ mod tests {
         // Two connections: the rate-limited request and the retry.
         let _first = server.next_request();
         let second = server.next_request();
-        assert_eq!(
-            second.lines().next().unwrap(),
-            "GET /api/account HTTP/1.1"
-        );
+        assert_eq!(second.lines().next().unwrap(), "GET /api/account HTTP/1.1");
     }
 
     #[test]
@@ -1390,10 +1395,7 @@ mod tests {
             request.lines().next().unwrap(),
             "GET /api/board/game/abcd1234/stream HTTP/1.1"
         );
-        assert_eq!(
-            header(&request, "accept"),
-            Some("application/x-ndjson")
-        );
+        assert_eq!(header(&request, "accept"), Some("application/x-ndjson"));
     }
 
     #[test]
@@ -1411,14 +1413,7 @@ mod tests {
         client.resign(&token, "abcd1234").expect("resign");
 
         let paths: Vec<String> = (0..3)
-            .map(|_| {
-                server
-                    .next_request()
-                    .lines()
-                    .next()
-                    .unwrap()
-                    .to_string()
-            })
+            .map(|_| server.next_request().lines().next().unwrap().to_string())
             .collect();
         assert_eq!(
             paths,

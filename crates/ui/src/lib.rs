@@ -85,14 +85,8 @@ const CELL_HOVER: [f32; 3] = [0.41, 0.42, 0.46];
 const RESIGN: [f32; 3] = [0.52, 0.24, 0.24];
 
 /// Time-control presets offered by the challenge panel, in menu order.
-pub const CHALLENGE_CLOCKS: [(u32, u32); 6] = [
-    (60, 0),
-    (180, 0),
-    (180, 2),
-    (300, 0),
-    (600, 0),
-    (600, 5),
-];
+pub const CHALLENGE_CLOCKS: [(u32, u32); 6] =
+    [(60, 0), (180, 0), (180, 2), (300, 0), (600, 0), (600, 5)];
 
 /// Colour choices in the challenge panel, in menu order. Kept as labels here;
 /// the client maps the index onto `lichess::ChallengeColor`.
@@ -320,9 +314,13 @@ impl UI {
         let y = (self.offset_y + self.board_px + sq * 0.62)
             .min((self.screen_h - h - 2.0).max(self.offset_y));
         let x = self.offset_x;
-        for (i, kind) in [ControlKind::Takeback, ControlKind::Draw, ControlKind::Resign]
-            .into_iter()
-            .enumerate()
+        for (i, kind) in [
+            ControlKind::Takeback,
+            ControlKind::Draw,
+            ControlKind::Resign,
+        ]
+        .into_iter()
+        .enumerate()
         {
             self.controls.push(ControlButton {
                 rect: Rect {
@@ -330,7 +328,11 @@ impl UI {
                     y,
                     w,
                     h,
-                    color: if kind == ControlKind::Resign { RESIGN } else { CELL },
+                    color: if kind == ControlKind::Resign {
+                        RESIGN
+                    } else {
+                        CELL
+                    },
                 },
                 kind,
             });
@@ -348,7 +350,12 @@ impl UI {
             (p.from, p.to, p.color)
         };
         let choices = self.layout_promotion_choices(to, color);
-        self.promotion = Some(Promotion { from, to, color, choices });
+        self.promotion = Some(Promotion {
+            from,
+            to,
+            color,
+            choices,
+        });
     }
 
     /// Lay out the four menu cells along the file of `to`, in the margin next
@@ -400,7 +407,12 @@ impl UI {
     /// Open the promotion menu for a pawn moving from `from` to `to`.
     pub fn open_promotion(&mut self, from: Square, to: Square, color: Color) {
         let choices = self.layout_promotion_choices(to, color);
-        self.promotion = Some(Promotion { from, to, color, choices });
+        self.promotion = Some(Promotion {
+            from,
+            to,
+            color,
+            choices,
+        });
     }
 
     /// Close the menu, returning the pending promotion if one was open.
@@ -450,13 +462,19 @@ impl UI {
 
     /// The pieces to draw inside the menu cells.
     pub fn promotion_choices(&self) -> &[PromotionChoice] {
-        self.promotion.as_ref().map(|p| p.choices.as_slice()).unwrap_or(&[])
+        self.promotion
+            .as_ref()
+            .map(|p| p.choices.as_slice())
+            .unwrap_or(&[])
     }
 
     /// Which menu cell, if any, is under the cursor.
     pub fn promotion_at(&self, x: f32, y: f32) -> Option<Role> {
         let p = self.promotion.as_ref()?;
-        p.choices.iter().find(|c| contains(&c.rect, x, y)).map(|c| c.role)
+        p.choices
+            .iter()
+            .find(|c| contains(&c.rect, x, y))
+            .map(|c| c.role)
     }
 
     /// Clear any pending promotion (used when leaving play mode).
@@ -863,9 +881,7 @@ impl UI {
         // board's left edge.
         let cy = match color {
             Color::Black => self.offset_y - font_size * 1.1 - gap - icon * 0.5,
-            Color::White => {
-                self.offset_y + self.board_px + font_size * 1.3 + gap + icon * 0.5
-            }
+            Color::White => self.offset_y + self.board_px + font_size * 1.3 + gap + icon * 0.5,
         };
         let limit = self.offset_x + self.board_px - sq * 0.05;
 
@@ -1153,8 +1169,14 @@ mod tests {
                     Color::White,
                 );
                 for c in ui.promotion_choices() {
-                    assert!(c.rect.x >= 0.0 && c.rect.x + c.rect.w <= w, "file {file} off-screen x");
-                    assert!(c.rect.y >= 0.0 && c.rect.y + c.rect.h <= h, "file {file} off-screen y");
+                    assert!(
+                        c.rect.x >= 0.0 && c.rect.x + c.rect.w <= w,
+                        "file {file} off-screen x"
+                    );
+                    assert!(
+                        c.rect.y >= 0.0 && c.rect.y + c.rect.h <= h,
+                        "file {file} off-screen y"
+                    );
                 }
             }
         }
@@ -1210,12 +1232,21 @@ mod tests {
         ui.open_promotion(Square::E7, to, Color::White);
 
         ui.layout(1400.0, 700.0);
-        assert!(ui.promotion_open(), "resize should not drop a pending promotion");
+        assert!(
+            ui.promotion_open(),
+            "resize should not drop a pending promotion"
+        );
 
         let (_, oy) = ui.board_offset();
         for c in ui.promotion_choices() {
-            assert!(c.rect.y + c.rect.h <= oy + 0.001, "menu overlaps the board after resize");
-            assert!(c.rect.x + c.rect.w <= 1400.0, "menu off-screen after resize");
+            assert!(
+                c.rect.y + c.rect.h <= oy + 0.001,
+                "menu overlaps the board after resize"
+            );
+            assert!(
+                c.rect.x + c.rect.w <= 1400.0,
+                "menu off-screen after resize"
+            );
         }
     }
 
@@ -1360,11 +1391,18 @@ mod tests {
 
         ui.select(Square::E2, vec![Square::E4]);
         ui.select_pocket(Role::Knight, vec![Square::D4, Square::F6]);
-        assert_eq!(ui.selected_square(), None, "pocket pick clears the board piece");
+        assert_eq!(
+            ui.selected_square(),
+            None,
+            "pocket pick clears the board piece"
+        );
         assert_eq!(ui.selected_pocket_piece(), Some(Role::Knight));
         assert!(ui.is_move_target(Square::D4));
         assert_eq!(square_color(&ui, Square::D4), TARGET);
-        assert!(!ui.pocket_quads().is_empty(), "the picked pocket piece is tinted");
+        assert!(
+            !ui.pocket_quads().is_empty(),
+            "the picked pocket piece is tinted"
+        );
 
         ui.select(Square::G1, vec![Square::F3]);
         assert_eq!(
@@ -1509,7 +1547,10 @@ mod tests {
 
         ui.close_challenge();
         assert!(!ui.challenge_open());
-        assert_eq!(ui.challenge_hit(center(p.create).0, center(p.create).1), None);
+        assert_eq!(
+            ui.challenge_hit(center(p.create).0, center(p.create).1),
+            None
+        );
     }
 
     #[test]
@@ -1517,7 +1558,10 @@ mod tests {
         let mut ui = ui_at(800.0, 600.0);
         ui.open_challenge();
         assert_eq!(ui.challenge_clock_index(), DEFAULT_CHALLENGE_CLOCK);
-        assert_eq!(ui.challenge_clock(), CHALLENGE_CLOCKS[DEFAULT_CHALLENGE_CLOCK]);
+        assert_eq!(
+            ui.challenge_clock(),
+            CHALLENGE_CLOCKS[DEFAULT_CHALLENGE_CLOCK]
+        );
         assert_eq!(ui.challenge_color_index(), DEFAULT_CHALLENGE_COLOR);
 
         ui.select_challenge_clock(3);
@@ -1567,7 +1611,11 @@ mod tests {
         assert_eq!(controls.len(), 3);
         assert_eq!(
             controls.iter().map(|b| b.kind).collect::<Vec<_>>(),
-            vec![ControlKind::Takeback, ControlKind::Draw, ControlKind::Resign]
+            vec![
+                ControlKind::Takeback,
+                ControlKind::Draw,
+                ControlKind::Resign
+            ]
         );
         for button in &controls {
             let (x, y) = center(button.rect);
@@ -1590,18 +1638,41 @@ mod tests {
             ui.set_board_theme(theme);
             let (light, dark) = theme.colors();
             // E4 is a light square, A1 a dark one; the board repaints in place.
-            assert_eq!(square_color(&ui, Square::E4), light, "{} light", theme.name());
+            assert_eq!(
+                square_color(&ui, Square::E4),
+                light,
+                "{} light",
+                theme.name()
+            );
             assert_eq!(square_color(&ui, Square::A1), dark, "{} dark", theme.name());
         }
 
         // The documented palettes, so a config value can never drift silently.
-        assert_eq!(BoardTheme::Light.colors().0, [240.0 / 255.0, 217.0 / 255.0, 181.0 / 255.0]);
-        assert_eq!(BoardTheme::Light.colors().1, [181.0 / 255.0, 136.0 / 255.0, 99.0 / 255.0]);
+        assert_eq!(
+            BoardTheme::Light.colors().0,
+            [240.0 / 255.0, 217.0 / 255.0, 181.0 / 255.0]
+        );
+        assert_eq!(
+            BoardTheme::Light.colors().1,
+            [181.0 / 255.0, 136.0 / 255.0, 99.0 / 255.0]
+        );
         assert_eq!(BoardTheme::Dark.colors().0, [115.0 / 255.0; 3]);
         assert_eq!(BoardTheme::Dark.colors().1, [64.0 / 255.0; 3]);
-        assert_eq!(BoardTheme::Brown.colors().0, [181.0 / 255.0, 136.0 / 255.0, 99.0 / 255.0]);
-        assert_eq!(BoardTheme::Brown.colors().1, [115.0 / 255.0, 77.0 / 255.0, 51.0 / 255.0]);
-        assert_eq!(BoardTheme::Wood.colors().0, [209.0 / 255.0, 173.0 / 255.0, 120.0 / 255.0]);
-        assert_eq!(BoardTheme::Wood.colors().1, [140.0 / 255.0, 97.0 / 255.0, 64.0 / 255.0]);
+        assert_eq!(
+            BoardTheme::Brown.colors().0,
+            [181.0 / 255.0, 136.0 / 255.0, 99.0 / 255.0]
+        );
+        assert_eq!(
+            BoardTheme::Brown.colors().1,
+            [115.0 / 255.0, 77.0 / 255.0, 51.0 / 255.0]
+        );
+        assert_eq!(
+            BoardTheme::Wood.colors().0,
+            [209.0 / 255.0, 173.0 / 255.0, 120.0 / 255.0]
+        );
+        assert_eq!(
+            BoardTheme::Wood.colors().1,
+            [140.0 / 255.0, 97.0 / 255.0, 64.0 / 255.0]
+        );
     }
 }

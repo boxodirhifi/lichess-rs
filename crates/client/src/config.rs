@@ -211,10 +211,8 @@ mod tests {
     fn a_created_config_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join(format!(
-            "lichess-rs-config-mode-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("lichess-rs-config-mode-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
@@ -227,13 +225,17 @@ mod tests {
         // A second run leaves the user's file untouched.
         std::fs::write(&path, "[theme]\nboard = \"wood\"\n").unwrap();
         assert!(!ensure_config_file(&path).unwrap());
-        assert_eq!(Config::load(&path).unwrap().unwrap().board, BoardTheme::Wood);
+        assert_eq!(
+            Config::load(&path).unwrap().unwrap().board,
+            BoardTheme::Wood
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn a_malformed_file_reports_its_path() {
-        let dir = std::env::temp_dir().join(format!("lichess-rs-config-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("lichess-rs-config-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
         std::fs::write(&path, "board = [").unwrap();

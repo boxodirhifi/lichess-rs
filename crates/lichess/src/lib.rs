@@ -9,7 +9,7 @@ pub use api::{
 };
 pub use token::{read_token, redact, Token};
 pub use types::{
-    Account, BoardClock, BoardPlayer, BoardStreamEvent, ChallengeCreated, ChallengeStatus, ChatLine,
-    FeaturedData, FenData, GameFull, GameSnapshot, GameState, OpponentGone, PlayerInfo,
-    PlayingGame, PlayingGames, Players, StreamPlayer, StreamUser, TvGame, TvStreamEvent, UserRef,
+    Account, BoardClock, BoardPlayer, BoardStreamEvent, ChallengeCreated, ChallengeStatus,
+    ChatLine, FeaturedData, FenData, GameFull, GameSnapshot, GameState, OpponentGone, PlayerInfo,
+    Players, PlayingGame, PlayingGames, StreamPlayer, StreamUser, TvGame, TvStreamEvent, UserRef,
 };

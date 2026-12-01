@@ -82,7 +82,11 @@ fn token_path() -> Option<PathBuf> {
     let config_home = std::env::var("XDG_CONFIG_HOME")
         .ok()
         .filter(|dir| !dir.is_empty())
-        .or_else(|| std::env::var("HOME").ok().map(|home| format!("{home}/.config")))?;
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .map(|home| format!("{home}/.config"))
+        })?;
     Some(PathBuf::from(config_home).join("lichess-rs").join("token"))
 }
 

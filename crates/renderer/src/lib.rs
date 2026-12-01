@@ -1,18 +1,18 @@
-use std::sync::Arc;
-use winit::window::Window;
-use winit::dpi::PhysicalSize;
 use shakmaty::variant::VariantPosition;
 use shakmaty::{Color, Role, Square};
+use std::sync::Arc;
+use winit::dpi::PhysicalSize;
+use winit::window::Window;
 
 mod piece_pipeline;
 mod quad_pipeline;
 mod text_pipeline;
+use piece_pipeline::PiecePipeline;
 pub use piece_pipeline::{rasterize_piece, PieceSet};
 pub use quad_pipeline::Quad;
-pub use text_pipeline::{TextAlign, TextElement};
-use piece_pipeline::PiecePipeline;
 use quad_pipeline::QuadPipeline;
 use text_pipeline::TextPipeline;
+pub use text_pipeline::{TextAlign, TextElement};
 
 /// Long banners (error messages, not just "You win!") are wrapped and shrunk
 /// so they always stay inside the window and remain readable.
@@ -68,7 +68,12 @@ fn wrap_banner(
 }
 
 /// Cut `text` to whatever fits at `size`, always marking it with `...`.
-fn ellipsize(text: &str, max_width: f32, size: f32, measure: &mut impl FnMut(&str, f32) -> f32) -> String {
+fn ellipsize(
+    text: &str,
+    max_width: f32,
+    size: f32,
+    measure: &mut impl FnMut(&str, f32) -> f32,
+) -> String {
     let suffix = "...";
     let mut out = String::new();
     for ch in text.chars() {
@@ -185,23 +190,33 @@ impl Renderer {
             backends: wgpu::Backends::all(),
             ..Default::default()
         });
-        let surface = instance.create_surface(window.clone())
+        let surface = instance
+            .create_surface(window.clone())
             .map_err(|e| anyhow::anyhow!("could not create the window surface: {e}"))?;
-        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::default(),
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-        }).await.ok_or_else(|| anyhow::anyhow!(
-            "no compatible GPU adapter found; install a Vulkan/GL driver for your GPU"
-        ))?;
-        let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor {
-            label: None,
-            required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::default(),
-            memory_hints: wgpu::MemoryHints::Performance,
-        }, None)
-        .await
-        .map_err(|e| anyhow::anyhow!("could not create a GPU device: {e}"))?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::default(),
+                compatible_surface: Some(&surface),
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "no compatible GPU adapter found; install a Vulkan/GL driver for your GPU"
+                )
+            })?;
+        let (device, queue) = adapter
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: None,
+                    required_features: wgpu::Features::empty(),
+                    required_limits: wgpu::Limits::default(),
+                    memory_hints: wgpu::MemoryHints::Performance,
+                },
+                None,
+            )
+            .await
+            .map_err(|e| anyhow::anyhow!("could not create a GPU device: {e}"))?;
 
         let surface_caps = surface.get_capabilities(&adapter);
         // An empty capability list would index-panic below; report it as a
@@ -242,10 +257,22 @@ impl Renderer {
         };
         surface.configure(&device, &config);
 
-        let quad_pipeline = QuadPipeline::new(&device, &queue, surface_format, safe_width as f32, safe_height as f32);
+        let quad_pipeline = QuadPipeline::new(
+            &device,
+            &queue,
+            surface_format,
+            safe_width as f32,
+            safe_height as f32,
+        );
         // Same geometry pipeline, drawn after pieces: modal panels must cover
         // the board rather than being hidden behind the piece quads.
-        let overlay_pipeline = QuadPipeline::new(&device, &queue, surface_format, safe_width as f32, safe_height as f32);
+        let overlay_pipeline = QuadPipeline::new(
+            &device,
+            &queue,
+            surface_format,
+            safe_width as f32,
+            safe_height as f32,
+        );
         // SVG piece atlas: 12 SVGs of the configured set rasterized here, on
         // the main thread, in milliseconds.
         let piece_pipeline = PiecePipeline::new(
@@ -256,7 +283,13 @@ impl Renderer {
             safe_height as f32,
             pieces,
         );
-        let text_pipeline = TextPipeline::new(&device, &queue, surface_format, safe_width as f32, safe_height as f32);
+        let text_pipeline = TextPipeline::new(
+            &device,
+            &queue,
+            surface_format,
+            safe_width as f32,
+            safe_height as f32,
+        );
 
         Ok(Self {
             surface,
@@ -277,10 +310,17 @@ impl Renderer {
             self.config.width = new_size.width;
             self.config.height = new_size.height;
             self.surface.configure(&self.device, &self.config);
-            self.quad_pipeline.resize(&self.queue, new_size.width as f32, new_size.height as f32);
-            self.overlay_pipeline.resize(&self.queue, new_size.width as f32, new_size.height as f32);
-            self.piece_pipeline.resize(&self.queue, new_size.width as f32, new_size.height as f32);
-            self.text_pipeline.resize(&self.queue, new_size.width as f32, new_size.height as f32);
+            self.quad_pipeline
+                .resize(&self.queue, new_size.width as f32, new_size.height as f32);
+            self.overlay_pipeline.resize(
+                &self.queue,
+                new_size.width as f32,
+                new_size.height as f32,
+            );
+            self.piece_pipeline
+                .resize(&self.queue, new_size.width as f32, new_size.height as f32);
+            self.text_pipeline
+                .resize(&self.queue, new_size.width as f32, new_size.height as f32);
         }
     }
 
@@ -317,7 +357,10 @@ impl Renderer {
                 // config is the whole fix.
                 self.surface.configure(&self.device, &self.config);
                 if self.surface_retried {
-                    log::warn!("Surface stayed {:?} after reconfigure; waiting for the next event", e);
+                    log::warn!(
+                        "Surface stayed {:?} after reconfigure; waiting for the next event",
+                        e
+                    );
                     return false;
                 }
                 log::warn!("Surface {:?}; reconfigured, retrying once", e);
@@ -334,7 +377,9 @@ impl Renderer {
             }
         };
         self.surface_retried = false;
-        let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = output
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
 
         // Convert the banner (if any) into centered TextElement(s) using window
         // size. Long messages wrap and shrink to fit instead of running off
@@ -363,7 +408,8 @@ impl Renderer {
         }
 
         self.quad_pipeline.prepare(&self.queue, scene.quads);
-        self.overlay_pipeline.prepare(&self.queue, scene.overlay_quads);
+        self.overlay_pipeline
+            .prepare(&self.queue, scene.overlay_quads);
         self.piece_pipeline.prepare(
             &self.queue,
             scene.board,
@@ -375,9 +421,11 @@ impl Renderer {
         );
         self.text_pipeline.prepare(&self.queue, &all_texts);
 
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Render Encoder"),
-        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Render Encoder"),
+            });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Render Pass"),
@@ -385,7 +433,12 @@ impl Renderer {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.188, g: 0.180, b: 0.173, a: 1.0 }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.188,
+                            g: 0.180,
+                            b: 0.173,
+                            a: 1.0,
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -462,4 +515,3 @@ mod tests {
         }
     }
 }
-
