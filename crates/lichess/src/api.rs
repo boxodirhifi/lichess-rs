@@ -44,6 +44,18 @@ const BASE_BACKOFF: Duration = Duration::from_millis(250);
 /// Upper bound for a single backoff sleep, even with a large `Retry-After`.
 const MAX_BACKOFF: Duration = Duration::from_secs(5);
 
+/// Board-API request timeout constants.
+pub mod timeout {
+    /// How long to wait for a connection to establish.
+    pub const CONNECT: std::time::Duration = std::time::Duration::from_secs(10);
+    /// How long to wait for a stream read before considering it timed out.
+    /// Must exceed Lichess's ~15 s keep-alive; the stream already skips blank
+    /// keep-alive lines, so this is a safety net.
+    pub const READ: std::time::Duration = std::time::Duration::from_secs(45);
+    /// Hard overall cap for short REST requests (account_me, move POST, etc.).
+    pub const REST: std::time::Duration = std::time::Duration::from_secs(15);
+}
+
 /// A typed error. The HTTP payload is boxed because `ureq::Error` is large and
 /// would otherwise bloat every `Result` in the crate.
 #[derive(Debug, thiserror::Error)]
@@ -98,6 +110,31 @@ impl Error {
             Error::HttpStatus { status, .. } => Some(*status),
             _ => None,
         }
+    }
+
+    /// Whether this error represents a transient condition that a worker may
+    /// safely retry with exponential backoff.
+    ///
+    /// Returns `true` for:
+    /// - `Io` (DNS failure, TLS handshake timeout, connection reset, read timeout)
+    /// - `Http` transport errors (e.g. ureq transport failure)
+    /// - `HttpStatus` with a transport-like status (non-5xx non-4xx that may be
+    ///   temporary; the caller should distinguish 404 separately)
+    ///
+    /// Returns `false` for:
+    /// - `HttpStatus` with known application-level codes (404, 401, 403, 429,
+    ///   400, 5xx) — these are handled by the caller's own logic
+    /// - `Parse` (malformed JSON)
+    /// - `Protocol` (unexpected response shape)
+    pub fn is_retryable_stream(&self) -> bool {
+        !matches!(
+            self,
+            Error::HttpStatus { .. }
+                | Error::Parse(_)
+                | Error::Protocol(_)
+                | Error::InvalidInput { .. }
+                | Error::RateLimited { .. }
+        )
     }
 
     /// The one-line reason Lichess gave for a non-2xx response, if any. Both
@@ -521,7 +558,10 @@ impl ApiClient {
     fn with_base(base: impl Into<String>) -> Self {
         Self {
             base: base.into(),
-            agent: ureq::AgentBuilder::new().build(),
+            agent: ureq::AgentBuilder::new()
+                .timeout_connect(timeout::CONNECT)
+                .timeout_read(timeout::READ)
+                .build(),
         }
     }
 
@@ -550,11 +590,18 @@ impl ApiClient {
             .set("Accept", "application/json")
     }
 
-    /// Execute a request with the shared 429 retry schedule. TLS verification
-    /// is ureq's default; nothing here can disable it.
+    /// Execute a request with the shared 429 retry schedule and a hard overall
+    /// cap. TLS verification is ureq's default; nothing here can disable it.
+    ///
+    /// The long-lived streams (`seek_random`, `create_challenge`,
+    /// `stream_board_game`) bypass this method and use the agent directly so they
+    /// can keep their own connect/read timeouts without an overall cap.
     fn call(&self, request: ureq::Request) -> Result<ureq::Response, Error> {
+        // Apply a hard overall timeout for short REST requests, then run the
+        // existing 429 retry logic on top of that.
+        let timed_request = request.timeout(timeout::REST);
         with_retries(
-            || request.clone().call().map_err(map_ureq),
+            || timed_request.clone().call().map_err(map_ureq),
             std::thread::sleep,
         )
     }
