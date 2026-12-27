@@ -404,6 +404,65 @@ pub(super) fn stream_started_game(
     });
 }
 
+
+
+/// Outcome of classifying a stream result for the reconnect logic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamOutcome {
+    /// The game is finished; no reconnect needed.
+    Done,
+    /// The stream ended normally (EOF); try reconnecting.
+    Reconnect,
+    /// A permanent failure; stop retrying.
+    Failed(&'static str),
+}
+
+/// Classify a stream result into a `StreamOutcome`.
+///
+/// `game_over` — true if the game has already ended (a terminal state was
+///               received via `OnlineFull` or `OnlineState`).
+/// `opened`      — true if the very first `gameFull` event was received.
+/// `reconnects`  — how many reconnects have already been attempted (for
+///                 the budget check).
+#[allow(dead_code)]
+fn classify(
+    result: &Result<(), lichess::Error>,
+    game_over: bool,
+    #[allow(unused_variables)] opened: bool,
+    #[allow(unused_variables)] reconnects: u32,
+) -> StreamOutcome {
+    use lichess::Error::*;
+    // EOF / stream closed
+    if let Err(e) = result {
+        let io = matches!(e, Io(_));
+        let not_found = matches!(e, HttpStatus { status: 404, .. });
+        if !opened {
+            // Before the game was even open: 404 means "not created yet",
+            // retry a few times; anything else is a hard failure.
+            if not_found {
+                return StreamOutcome::Reconnect; // will hit the retry budget loop
+            }
+            return StreamOutcome::Failed("Game stream failed");
+        }
+        // After the game was open:
+        if game_over || io {
+            // EOF after a terminal state → done; Io mid-game → reconnect.
+            if game_over {
+                return StreamOutcome::Done;
+            }
+            return StreamOutcome::Reconnect;
+        }
+        // Non-IO, non-404 error after open → permanent failure.
+        return StreamOutcome::Failed("Game stream error");
+    }
+    // Success (Ok(())): if the game is already over, done; otherwise reconnect.
+    if game_over {
+        return StreamOutcome::Done;
+    }
+    StreamOutcome::Reconnect
+}
+
+/// Map Board API stream events onto the app's event enum.
 /// Map Board API stream events onto the app's event enum.
 pub(super) fn forward_board_event(
     proxy: &EventLoopProxy<NetEvent>,

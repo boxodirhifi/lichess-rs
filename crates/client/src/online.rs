@@ -319,8 +319,8 @@ impl App {
         // not wipe the Local view's tint and history, so gate the visual reset
         // on the Play view being the one on screen.
         if self.mode == Mode::Play {
-            self.ui.set_last_move(None);
-            self.history.clear();
+            self.history = san_replay(&initial_fen, &server_moves);
+            self.ui.set_last_move(last_move_of(&initial_fen, &server_moves));
         }
         self.online_notice = None;
         self.challenge_error = None;
