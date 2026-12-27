@@ -388,6 +388,43 @@ pub(super) fn game_position(initial_fen: &str, moves: &[String]) -> VariantPosit
     board
 }
 
+/// Replay a full move list from the initial position, collecting SAN per ply.
+/// Stop at the first unparsable or illegal token (like `replay_tokens`).
+///
+/// Each returned string is a SAN representation of the ply, as produced by
+/// `shakmaty::san::San::from_move`. If a move cannot be parsed or applied,
+/// replay stops and the SAN list up to that point is returned.
+///
+/// The `initial_fen` is a full FEN string (e.g. `"startpos"` or a variant FEN).
+/// Moves are given as UCI strings (e.g. `"e2e4"`).
+#[allow(dead_code)]
+pub(super) fn san_replay(initial_fen: &str, moves: &[String]) -> Vec<String> {
+    // Starting position from the FEN using the variant's setup constructor,
+    // then wrap in VariantPosition so we can use the board() method etc.
+    let start_pos = game_position(initial_fen, &[]);
+    // Use VariantPosition as the replay board (it implements shakmaty::Position).
+    let mut pos = start_pos;
+    let san_list: Vec<String> = moves
+        .iter()
+        .filter_map(|m| {
+            if let Ok(uci) = shakmaty::uci::UciMove::from_ascii(m.as_bytes()) {
+                if let Ok(mv) = uci.to_move(&pos) {
+                    let san = shakmaty::san::San::from_move(&pos, mv);
+                    pos.play_unchecked(mv);
+                    Some(san.to_string())
+                } else {
+                    // Illegal move – stop replay.
+                    None
+                }
+            } else {
+                // Unparsable token – stop replay.
+                None
+            }
+        })
+        .collect();
+    san_list
+}
+
 /// Board API winner strings are `white` / `black`.
 pub(super) fn winner_color(winner: Option<&str>) -> Option<Color> {
     match winner {
